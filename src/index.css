@@ -1,0 +1,64 @@
+@layer linkraft-base, linkraft-components, linkraft-utilities;
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer linkraft-base {
+  *,
+  ::before,
+  ::after {
+    box-sizing: border-box;
+    border-width: 0;
+    border-style: solid;
+    border-color: hsl(var(--border));
+  }
+  img,
+  video {
+    display: block;
+    max-width: 100%;
+  }
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
+}
+
+:root {
+  --background: 0 0% 2%;
+  --foreground: 0 0% 100%;
+  --card: 240 4% 6%;
+  --card-foreground: 0 0% 100%;
+  --popover: 240 5% 7%;
+  --popover-foreground: 0 0% 100%;
+  --primary: 0 100% 53%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 240 4% 12%;
+  --secondary-foreground: 0 0% 100%;
+  --muted: 240 4% 12%;
+  --muted-foreground: 240 5% 68%;
+  --accent: 0 100% 53%;
+  --accent-foreground: 0 0% 100%;
+  --destructive: 0 100% 45%;
+  --destructive-foreground: 0 0% 100%;
+  --border: 0 0% 100% / 0.1;
+  --input: 0 0% 100% / 0.12;
+  --ring: 0 100% 53%;
+  --radius: 1rem;
+  color-scheme: dark;
+}
+
+html {
+  background-color: #050505;
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  background-color: #050505;
+  color: #ffffff;
+  font-family: "Space Grotesk", system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
