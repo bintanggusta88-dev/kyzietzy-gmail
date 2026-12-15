@@ -30,13 +30,17 @@ export interface DepositFilters {
 }
 
 function fail(error: unknown): never {
-  throw new Error(error instanceof Error ? error.message : String(error));
+  if (error instanceof Error) throw error;
+  if (error && typeof error === "object" && "message" in error) {
+    throw new Error(String((error as { message: unknown }).message));
+  }
+  throw new Error(String(error));
 }
 
 async function currentUserId(): Promise<string> {
   const { data, error } = await supabase.auth.getUser();
   if (error) fail(error);
-  if (!data.user) throw new Error("Not authenticated");
+  if (!data.user) throw new Error("Sesi login tidak ditemukan.");
   return data.user.id;
 }
 
@@ -46,7 +50,7 @@ export async function listDeposits(
   let query = supabase
     .from("gmail_deposits")
     .select("*", { count: "exact" })
-    .eq("is_deleted", false);
+    .or("is_deleted.eq.false,is_deleted.is.null");
 
   if (filters.userId) query = query.eq("user_id", filters.userId);
   if (filters.status && filters.status !== "all") {
@@ -82,7 +86,7 @@ export async function getDeposit(id: string): Promise<GmailDeposit | null> {
     .from("gmail_deposits")
     .select("*")
     .eq("id", id)
-    .eq("is_deleted", false)
+    .or("is_deleted.eq.false,is_deleted.is.null")
     .maybeSingle();
   if (error) fail(error);
   if (!data) return null;
@@ -104,11 +108,13 @@ export async function createDeposit(input: {
     .from("gmail_deposits")
     .insert({
       user_id: userId,
-      account_email: input.account_email,
+      account_email: input.account_email.trim().toLowerCase(),
       generated_account_id: input.generated_account_id ?? null,
       account_name: input.account_name ?? null,
       note: input.note ?? null,
       screenshot_url: input.screenshot_url ?? null,
+      status: "pending",
+      is_deleted: false,
     })
     .select("*")
     .single();
@@ -128,8 +134,7 @@ export async function updateDeposit(
   const { error } = await supabase
     .from("gmail_deposits")
     .update(patch)
-    .eq("id", id)
-    .eq("is_deleted", false);
+    .eq("id", id);
   if (error) fail(error);
 }
 
@@ -137,8 +142,7 @@ export async function deleteDeposit(id: string): Promise<void> {
   const { error } = await supabase
     .from("gmail_deposits")
     .update({ is_deleted: true })
-    .eq("id", id)
-    .eq("is_deleted", false);
+    .eq("id", id);
   if (error) fail(error);
 }
 
@@ -153,108 +157,32 @@ export async function reviewDeposit(
     _note: adminNote,
   });
   if (error) fail(error);
-  const payload = (data ?? {}) as {
-    payout?: number | string;
-    balance?: number | string;
-    status?: DepositStatus;
-  };
+  const result = (data ?? {}) as { payout?: number; balance?: number; status?: DepositStatus };
   return {
-    payout: Number(payload.payout ?? 0),
-    balance: Number(payload.balance ?? 0),
-    status: payload.status,
+    payout: Number(result.payout ?? 0),
+    balance: Number(result.balance ?? 0),
+    status: result.status,
   };
 }
 
-async function countByStatus(
-  userId: string | undefined,
-  status: DepositStatus | undefined,
-): Promise<number> {
-  let query = supabase
-    .from("gmail_deposits")
-    .select("*", { count: "exact", head: true })
-    .eq("is_deleted", false);
-  if (userId) query = query.eq("user_id", userId);
-  if (status) query = query.eq("status", status);
-  const { count, error } = await query;
-  if (error) fail(error);
-  return count ?? 0;
-}
-
-export async function countDeposits(
-  userId?: string,
-): Promise<{
+export async function countDeposits(userId?: string): Promise<{
   total: number;
   pending: number;
-  reviewing: number;
   approved: number;
   rejected: number;
 }> {
-  const total = await countByStatus(userId, undefined);
-  const pending = await countByStatus(userId, "pending");
-  const reviewing = await countByStatus(userId, "reviewing");
-  const approved = await countByStatus(userId, "approved");
-  const rejected = await countByStatus(userId, "rejected");
-  return { total, pending, reviewing, approved, rejected };
-}
-
-export interface DepositTrendPoint {
-  date: string;
-  label: string;
-  fullLabel: string;
-  count: number;
-  approved: number;
-}
-
-function localDateKey(date: Date): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
-
-export async function getDepositTrend(
-  userId: string,
-  days = 7,
-): Promise<DepositTrendPoint[]> {
-  const span = days > 0 ? days : 7;
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const start = new Date(today);
-  start.setDate(start.getDate() - (span - 1));
-
-  const points: DepositTrendPoint[] = [];
-  for (let index = 0; index < span; index += 1) {
-    const day = new Date(start);
-    day.setDate(start.getDate() + index);
-    points.push({
-      date: localDateKey(day),
-      label: day.toLocaleDateString("id-ID", { weekday: "short" }),
-      fullLabel: day.toLocaleDateString("id-ID", {
-        weekday: "long",
-        day: "2-digit",
-        month: "short",
-      }),
-      count: 0,
-      approved: 0,
-    });
-  }
-
-  const { data, error } = await supabase
+  let query = supabase
     .from("gmail_deposits")
-    .select("created_at,status")
-    .eq("user_id", userId)
-    .eq("is_deleted", false)
-    .gte("created_at", start.toISOString());
-
+    .select("status")
+    .or("is_deleted.eq.false,is_deleted.is.null");
+  if (userId) query = query.eq("user_id", userId);
+  const { data, error } = await query;
   if (error) fail(error);
-
-  const byDate = new Map(points.map((point) => [point.date, point]));
-  for (const row of (data ?? []) as { created_at: string; status: DepositStatus }[]) {
-    const point = byDate.get(localDateKey(new Date(row.created_at)));
-    if (!point) continue;
-    point.count += 1;
-    if (row.status === "approved") point.approved += 1;
-  }
-
-  return points;
+  const rows = (data ?? []) as { status: string }[];
+  return {
+    total: rows.length,
+    pending: rows.filter((r) => r.status === "pending" || r.status === "reviewing").length,
+    approved: rows.filter((r) => r.status === "approved").length,
+    rejected: rows.filter((r) => r.status === "rejected").length,
+  };
 }
