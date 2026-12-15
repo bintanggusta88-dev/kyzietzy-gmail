@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { ChevronLeft, ChevronRight, Inbox, Plus, Search } from "lucide-react";
+import { ChevronLeft, ChevronRight, Inbox, Lock, Plus, Search } from "lucide-react";
 import { toast } from "sonner";
 import { PageMeta } from "@/components/common/PageMeta";
 import { useAuth } from "@/components/generated/AuthProvider";
@@ -28,6 +28,7 @@ import {
   type GmailDeposit,
 } from "@/data/deposits";
 import { listGeneratedAccounts, type GeneratedAccount } from "@/data/generated";
+import { DEFAULT_CLOSED_MESSAGE, getPlatformSettings } from "@/data/balance";
 import { createActivity } from "@/data/activities";
 import { DEPOSIT_STATUS_LABEL, STATUS_TONE } from "@/lib/labels";
 import { formatDate, formatDateTime, formatRupiah } from "@/lib/format";
@@ -55,6 +56,8 @@ export default function Gmail() {
   const [generatedLoading, setGeneratedLoading] = useState(true);
   const [selected, setSelected] = useState<GeneratedAccount | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [depositOpen, setDepositOpen] = useState(true);
+  const [closedMessage, setClosedMessage] = useState(DEFAULT_CLOSED_MESSAGE);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -90,8 +93,15 @@ export default function Gmail() {
     if (!profile) return;
     setGeneratedLoading(true);
     try {
-      const list = await listGeneratedAccounts({ status: "available" });
+      const [list, settings] = await Promise.all([
+        listGeneratedAccounts({ status: "available" }),
+        getPlatformSettings().catch(() => null),
+      ]);
       setGenerated(list);
+      if (settings) {
+        setDepositOpen(settings.deposit_open);
+        setClosedMessage(settings.deposit_closed_message || DEFAULT_CLOSED_MESSAGE);
+      }
     } catch {
       setGenerated([]);
     } finally {
@@ -109,6 +119,11 @@ export default function Gmail() {
 
   const submit = async () => {
     if (!selected) return;
+    if (!depositOpen) {
+      toast.error("Setoran sedang ditutup sementara.");
+      setSelected(null);
+      return;
+    }
     setSubmitting(true);
     try {
       await createDeposit({
@@ -147,6 +162,16 @@ export default function Gmail() {
       />
       <PageHeader title="Setoran Gmail" />
 
+      {!depositOpen ? (
+        <div className="mb-4 rounded-2xl border border-brand/40 bg-brand/[0.12] p-4 text-sm leading-relaxed text-white">
+          <div className="flex items-center gap-2 font-semibold text-brand-soft">
+            <Lock className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>Informasi Setoran</span>
+          </div>
+          <p className="mt-2 whitespace-pre-line text-white/90">{closedMessage}</p>
+        </div>
+      ) : null}
+
       <div className="mb-4 rounded-2xl border border-amber-400/30 bg-amber-400/[0.07] p-4 text-xs leading-relaxed text-white/85">
         <p className="text-sm font-semibold text-amber-300">RULES PENTING‼️</p>
         <p className="mt-1.5 font-medium text-white">🔑 Wajib Untuk Gmail Yang Disetor:</p>
@@ -176,7 +201,11 @@ export default function Gmail() {
           Alamat ini ditentukan admin untuk akun Anda. Setiap email hanya bisa disetor satu kali.
         </p>
 
-        {generatedLoading ? (
+        {!depositOpen ? (
+          <p className="mt-3 rounded-xl border border-dashed border-brand/30 bg-brand/[0.05] px-3 py-5 text-center text-xs text-white/75">
+            Setoran sedang ditutup sementara oleh admin.
+          </p>
+        ) : generatedLoading ? (
           <div className="flex h-24 items-center justify-center">
             <Spinner />
           </div>
@@ -365,6 +394,10 @@ export default function Gmail() {
               menggunakan password <span className="font-mono font-semibold text-emerald-300">goldacok</span> sebelum dikirim.
             </DialogDescription>
           </DialogHeader>
+          <DialogFooter className="gap-2">
+            <Button type="button" variant="ghost" onClick={() => setSelected(null)}>
+              Batal
+            </Button>
           <DialogFooter className="gap-2">
             <Button type="button" variant="ghost" onClick={() => setSelected(null)}>
               Batal
