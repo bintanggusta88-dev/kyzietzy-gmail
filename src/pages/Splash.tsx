@@ -16,6 +16,7 @@ export default function Splash() {
   const navigate = useNavigate();
   const [progress, setProgress] = useState(0);
   const [videoSrc, setVideoSrc] = useState(LOCAL_VIDEO);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
   useEffect(() => {
@@ -29,11 +30,29 @@ export default function Splash() {
   }, []);
 
   useEffect(() => {
+    const video = videoRef.current;
+    if (video) {
+      video.muted = true;
+      void video.play().catch(() => undefined);
+    }
+
     const audio = audioRef.current;
     if (!audio) return;
     audio.volume = 0.8;
-    audio.muted = false;
-    void audio.play().catch(() => undefined);
+
+    const startAudio = () => {
+      audio.muted = false;
+      void audio.play().catch(() => undefined);
+    };
+
+    startAudio();
+    document.addEventListener("touchstart", startAudio, { passive: true });
+    document.addEventListener("pointerdown", startAudio, { passive: true });
+
+    return () => {
+      document.removeEventListener("touchstart", startAudio);
+      document.removeEventListener("pointerdown", startAudio);
+    };
   }, []);
 
   useEffect(() => {
@@ -57,12 +76,14 @@ export default function Splash() {
         <div className="w-full max-w-[320px]">
           <div className="aspect-[16/9] w-full overflow-hidden rounded-2xl border border-white/10 bg-ink-900 shadow-elevation-panel">
             <video
+              ref={videoRef}
               src={videoSrc}
               onError={() => {
                 if (videoSrc !== FALLBACK_VIDEO) setVideoSrc(FALLBACK_VIDEO);
               }}
               aria-hidden="true"
               autoPlay
+              muted
               loop
               playsInline
               preload="auto"
