@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { BadgeCheck, Pencil, ShieldCheck } from "lucide-react";
+import { BadgeCheck, LogOut, Pencil, ShieldCheck } from "lucide-react";
+import { Link, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { PageMeta } from "@/components/common/PageMeta";
 import { useAuth } from "@/components/generated/AuthProvider";
@@ -8,6 +9,7 @@ import {
   Button,
   Card,
   Field,
+  Spinner,
   StatCard,
   fieldClass,
 } from "@/components/generated/ui";
@@ -20,7 +22,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Link } from "react-router-dom";
 import { updateMyProfile } from "@/data/profile";
 import { countDeposits } from "@/data/deposits";
 import { createActivity } from "@/data/activities";
@@ -28,13 +29,15 @@ import { DEFAULT_AVATAR } from "@/lib/media";
 import { displayName, formatDate, formatRupiah } from "@/lib/format";
 
 export default function Profile() {
-  const { profile, refresh, patchProfile } = useAuth();
+  const navigate = useNavigate();
+  const { profile, refresh, patchProfile, signOut } = useAuth();
   const [counts, setCounts] = useState({ total: 0, pending: 0, approved: 0, rejected: 0 });
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState(false);
   const [fullName, setFullName] = useState(profile?.full_name ?? "");
   const [avatarUrl, setAvatarUrl] = useState(profile?.avatar_url ?? "");
   const [saving, setSaving] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [imgFailed, setImgFailed] = useState(false);
 
@@ -62,58 +65,62 @@ export default function Profile() {
 
   const save = async () => {
     const name = fullName.trim();
-    if (!(name.length >= 2)) {
+    if (name.length < 2) {
       setError("Nama tampilan minimal 2 karakter.");
       return;
     }
-    if (avatarUrl && !/^https?:\/\//i.test(avatarUrl.trim())) {
-      setError("Tautan foto harus diawali http:// atau https://");
-      return;
-    }
+    const cleanAvatar = avatarUrl.trim() || null;
     setSaving(true);
     setError(null);
     try {
-      await updateMyProfile({
-        full_name: name,
-        avatar_url: avatarUrl.trim() || null,
-      });
-      await createActivity({
-        type: "account",
-        title: "Profil diperbarui",
-        description: `Nama tampilan diubah menjadi ${name}.`,
-        entity_type: "account",
-      });
-      await refresh();
-      patchProfile({ full_name: name, avatar_url: avatarUrl.trim() || null });
+      await updateMyProfile({ full_name: name, avatar_url: cleanAvatar });
+      patchProfile({ full_name: name, avatar_url: cleanAvatar });
       setImgFailed(false);
+      await createActivity({
+        type: "profile_updated",
+        title: "Profil diperbarui",
+        description: `Nama tampilan diatur ke ${name}.`,
+      }).catch(() => undefined);
+      await refresh().catch(() => undefined);
+      toast.success("Profil berhasil disimpan.");
       setOpen(false);
-      toast.success("Profil diperbarui");
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Gagal menyimpan profil";
-      setError(message);
-      toast.error(message);
+      setError(err instanceof Error ? err.message : "Gagal menyimpan profil.");
     } finally {
       setSaving(false);
     }
   };
 
-  const name = displayName(profile?.full_name, profile?.email);
-  const avatar = profile?.avatar_url && !imgFailed ? profile.avatar_url : DEFAULT_AVATAR;
+  const handleSignOut = async () => {
+    if (signingOut) return;
+    setSigningOut(true);
+    await signOut();
+    navigate("/login", { replace: true });
+  };
+
+  if (!profile) {
+    return (
+      <div className="flex min-h-[50dvh] items-center justify-center">
+        <Spinner />
+      </div>
+    );
+  }
+
+  const name = displayName(profile.full_name, profile.email);
+  const avatar = !imgFailed && profile.avatar_url ? profile.avatar_url : DEFAULT_AVATAR;
 
   return (
     <>
       <PageMeta
         title="Profil, KYZIETZY GMAIL"
-        description="Kelola nama tampilan, foto profil, dan lihat ringkasan setoran akun Gmail pada akun KYZIETZY GMAIL Anda."
+        description="Kelola nama tampilan, foto profil, ringkasan setoran, dan akses keluar akun."
       />
+
       <PageHeader
         title="Profil"
-        description="Identitas akun dan ringkasan pekerjaan setoran Anda."
+        description="Identitas akun dan ringkasan aktivitas setoran Anda."
         actions={
           <>
-            <Link to="/saldo">
-              <Button variant="outline">Saldo {formatRupiah(profile?.balance ?? 0)}</Button>
-            </Link>
             <Link to="/pengaturan">
               <Button variant="ghost">Pengaturan</Button>
             </Link>
@@ -127,7 +134,6 @@ export default function Profile() {
           </>
         }
       />
-
       <div className="grid gap-4 lg:grid-cols-[1fr_1.4fr]">
         <Card className="flex flex-col items-center text-center">
           <div className="relative h-28 w-28 overflow-hidden rounded-2xl border border-white/12 bg-ink-800">
@@ -156,16 +162,25 @@ export default function Profile() {
               <dt className="text-white/40">Bergabung</dt>
               <dd className="text-white/70">{formatDate(profile?.created_at)}</dd>
             </div>
+            <div className="flex justify-between gap-2 border-t border-white/8 pt-2">
+              <dt className="text-white/40">Saldo</dt>
+              <dd className="text-brand">{formatRupiah(profile?.balance ?? 0)}</dd>
+            </div>
+            <div className="flex justify-between gap-2 border-t border-white/8 pt-2">
+              <dt className="text-white/40">Metode masuk</dt>
+              <dd className="text-white/70">Kode OTP email</dd>
+            </div>
           </dl>
         </Card>
 
         <div className="space-y-4">
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <StatCard label="Total" value={loading ? "…" : counts.total} />
-            <StatCard label="Menunggu" value={loading ? "…" : counts.pending} />
+          <div className="grid grid-cols-2 gap-3">
+            <StatCard label="Total setoran" value={loading ? "…" : counts.total} />
+            <StatCard label="Menunggu" value={loading ? "…" : counts.pending} accent />
             <StatCard label="Disetujui" value={loading ? "…" : counts.approved} />
             <StatCard label="Ditolak" value={loading ? "…" : counts.rejected} />
           </div>
+
           <Card>
             <div className="flex items-center gap-2">
               <ShieldCheck className="h-4 w-4 text-brand" aria-hidden="true" />
@@ -218,6 +233,27 @@ export default function Profile() {
               pada formulir Ubah profil.
             </p>
           </Card>
+
+          <Card className="border-brand/25 bg-brand/[0.04]">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h2 className="text-sm font-semibold text-white">Sesi akun</h2>
+                <p className="mt-0.5 text-xs text-white/50">
+                  Keluar dari akun ini untuk beralih ke akun pengguna lain atau panel admin.
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                loading={signingOut}
+                onClick={() => void handleSignOut()}
+                icon={<LogOut className="h-4 w-4" aria-hidden="true" />}
+                className="w-full border-brand/40 text-brand-soft hover:bg-brand/15 hover:text-white sm:w-auto"
+              >
+                Keluar dari akun
+              </Button>
+            </div>
+          </Card>
         </div>
       </div>
 
@@ -226,7 +262,7 @@ export default function Profile() {
           <DialogHeader>
             <DialogTitle>Ubah profil</DialogTitle>
             <DialogDescription className="text-white/50">
-              Perbarui nama tampilan dan tautan foto profil Anda.
+              Email akun tidak dapat diubah karena terikat pada verifikasi masuk.
             </DialogDescription>
           </DialogHeader>
           <form
