@@ -4,7 +4,7 @@ export type GeneratedStatus = "available" | "deposited";
 
 export interface GeneratedAccount {
   id: string;
-  user_id: string | null;
+  user_id: string;
   email: string;
   status: GeneratedStatus;
   created_by: string | null;
@@ -52,14 +52,14 @@ export async function listGeneratedAccounts(filters: {
 
 export async function createGeneratedAccount(input: {
   email: string;
-  userId?: string;
+  userId: string;
 }): Promise<GeneratedAccount> {
   const { data: authData } = await supabase.auth.getUser();
   const { data, error } = await supabase
     .from("generated_accounts")
     .insert({
       email: input.email.trim().toLowerCase(),
-      user_id: null,
+      user_id: input.userId || authData.user?.id || "",
       status: "available",
       is_deleted: false,
       created_by: authData.user?.id ?? null,
