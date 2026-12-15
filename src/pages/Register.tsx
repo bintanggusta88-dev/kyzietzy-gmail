@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ArrowRight, Mail, RotateCcw, ShieldCheck, UserRound } from "lucide-react";
+import { toast } from "sonner";
 import { PageMeta } from "@/components/common/PageMeta";
 import { AuthLayout } from "@/components/generated/AuthLayout";
 import { Button, Field, fieldClass } from "@/components/generated/ui";
@@ -63,20 +64,19 @@ export default function Register() {
     }
     setLoading(true);
     setError(null);
-    let { error: verifyError } = await supabase.auth.verifyOtp({
-      email,
-      token: code.trim(),
-      type: "signup",
-    });
-    if (verifyError) {
-      const fallback = await supabase.auth.verifyOtp({
+    let verified = false;
+    for (const otpType of ["signup", "email", "magiclink"] as const) {
+      const { error: verifyError } = await supabase.auth.verifyOtp({
         email,
         token: code.trim(),
-        type: "email",
+        type: otpType,
       });
-      verifyError = fallback.error;
+      if (!verifyError) {
+        verified = true;
+        break;
+      }
     }
-    if (verifyError) {
+    if (!verified) {
       setLoading(false);
       setError("Kode tidak valid atau sudah kedaluwarsa.");
       return;
@@ -84,11 +84,17 @@ export default function Register() {
     try {
       await updateMyProfile({ full_name: fullName.trim() });
     } catch {
-      // profile completion is retried by the workspace loader
+      // profil tetap disinkronkan saat login
     }
+    await supabase.auth.signOut().catch(() => undefined);
     setLoading(false);
-    navigate("/dashboard", { replace: true });
+    toast.success("Success Create Your Account You Can Back To Menu Login");
+    navigate("/login", {
+      replace: true,
+      state: { email },
+    });
   };
+
   const resend = async () => {
     if (resendIn > 0) return;
     setLoading(true);
@@ -104,7 +110,6 @@ export default function Register() {
     }
     setResendIn(60);
   };
-
   return (
     <AuthLayout
       title={step === "form" ? "Buat akun baru" : "Verifikasi email"}
@@ -244,7 +249,7 @@ export default function Register() {
             </p>
           ) : null}
           <Button type="submit" loading={loading} className="w-full">
-            Verifikasi & buat akun
+            Verifikasi dan selesai
           </Button>
           <button
             type="button"
