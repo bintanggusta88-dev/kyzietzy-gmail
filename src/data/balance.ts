@@ -5,6 +5,9 @@ export type WithdrawalStatus = "pending" | "processing" | "paid" | "rejected";
 export interface PlatformSettings {
   rate_per_account: number;
   min_withdrawal: number;
+  withdrawal_open: boolean;
+  deposit_open: boolean;
+  deposit_closed_message: string;
 }
 
 export interface Withdrawal {
@@ -22,6 +25,9 @@ export interface Withdrawal {
   updated_at: string;
 }
 
+export const DEFAULT_CLOSED_MESSAGE =
+  "Sementara Setoran Ditutup Karena Target Dari Client Sudah Tercapai.\nTerimakasih.\nSalam Hangat Dari @KyzieTzy";
+
 function fail(error: unknown): never {
   throw new Error(error instanceof Error ? error.message : String(error));
 }
@@ -34,20 +40,31 @@ function toNumber(value: unknown): number {
 export async function getPlatformSettings(): Promise<PlatformSettings> {
   const { data, error } = await supabase
     .from("platform_settings")
-    .select("rate_per_account, min_withdrawal")
+    .select("*")
     .eq("id", 1)
-    .eq("is_deleted", false)
     .maybeSingle();
   if (error) fail(error);
+  const row = (data ?? {}) as Record<string, unknown>;
   return {
-    rate_per_account: toNumber(data?.rate_per_account ?? 5700),
-    min_withdrawal: toNumber(data?.min_withdrawal ?? 1200),
+    rate_per_account: toNumber(row.rate_per_account ?? 5200),
+    min_withdrawal: toNumber(row.min_withdrawal ?? 1200),
+    withdrawal_open: row.withdrawal_open !== false,
+    deposit_open: row.deposit_open !== false,
+    deposit_closed_message:
+      typeof row.deposit_closed_message === "string" && row.deposit_closed_message.trim()
+        ? row.deposit_closed_message
+        : DEFAULT_CLOSED_MESSAGE,
   };
 }
 
 export async function updatePlatformSettings(
   ratePerAccount: number,
   minWithdrawal: number,
+  extra?: {
+    withdrawal_open?: boolean;
+    deposit_open?: boolean;
+    deposit_closed_message?: string;
+  },
 ): Promise<void> {
   if (!Number.isFinite(ratePerAccount) || ratePerAccount < 0) {
     throw new Error("Tarif per akun tidak valid");
@@ -55,102 +72,19 @@ export async function updatePlatformSettings(
   if (!Number.isFinite(minWithdrawal) || minWithdrawal < 0) {
     throw new Error("Batas minimal penarikan tidak valid");
   }
+  const payload: Record<string, unknown> = {
+    rate_per_account: ratePerAccount,
+    min_withdrawal: minWithdrawal,
+  };
+  if (extra?.withdrawal_open !== undefined) payload.withdrawal_open = extra.withdrawal_open;
+  if (extra?.deposit_open !== undefined) payload.deposit_open = extra.deposit_open;
+  if (extra?.deposit_closed_message !== undefined) {
+    payload.deposit_closed_message = extra.deposit_closed_message;
+  }
+
   const { error } = await supabase
     .from("platform_settings")
-    .update({
-      rate_per_account: ratePerAccount,
-      min_withdrawal: minWithdrawal,
-    })
-    .eq("id", 1)
-    .eq("is_deleted", false);
-  if (error) fail(error);
-}
-
-export async function getMyBalance(): Promise<number> {
-  const { data: authData, error: authError } = await supabase.auth.getUser();
-  if (authError) fail(authError);
-  if (!authData.user) throw new Error("Not authenticated");
-  const { data, error } = await supabase
-    .from("user_settings")
-    .select("balance")
-    .eq("user_id", authData.user.id)
-    .eq("is_deleted", false)
-    .maybeSingle();
-  if (error) fail(error);
-  return toNumber(data?.balance ?? 0);
-}
-
-export async function listMyWithdrawals(limit = 50): Promise<Withdrawal[]> {
-  const { data: authData, error: authError } = await supabase.auth.getUser();
-  if (authError) fail(authError);
-  if (!authData.user) throw new Error("Not authenticated");
-  const { data, error } = await supabase
-    .from("withdrawals")
-    .select("*")
-    .eq("user_id", authData.user.id)
-    .eq("is_deleted", false)
-    .order("created_at", { ascending: false })
-    .limit(limit);
-  if (error) fail(error);
-  return ((data ?? []) as Withdrawal[]).map((row) => ({
-    ...row,
-    amount: toNumber(row.amount),
-  }));
-}
-
-export async function requestWithdrawal(input: {
-  amount: number;
-  bank_name: string;
-  account_number: string;
-  account_holder: string;
-}): Promise<string> {
-  const { data, error } = await supabase.rpc("request_withdrawal", {
-    _amount: input.amount,
-    _bank_name: input.bank_name,
-    _account_number: input.account_number,
-    _account_holder: input.account_holder,
-  });
-  if (error) fail(error);
-  return String(data);
-}
-
-export async function listWithdrawals(options: {
-  status?: WithdrawalStatus | "all";
-  limit?: number;
-  offset?: number;
-} = {}): Promise<{ items: Withdrawal[]; total: number }> {
-  const limit = options.limit ?? 20;
-  const offset = options.offset ?? 0;
-  let query = supabase
-    .from("withdrawals")
-    .select("*", { count: "exact" })
-    .eq("is_deleted", false);
-  if (options.status && options.status !== "all") {
-    query = query.eq("status", options.status);
-  }
-  query = query
-    .order("created_at", { ascending: false })
-    .range(offset, offset + limit - 1);
-  const { data, error, count } = await query;
-  if (error) fail(error);
-  return {
-    items: ((data ?? []) as Withdrawal[]).map((row) => ({
-      ...row,
-      amount: toNumber(row.amount),
-    })),
-    total: count ?? 0,
-  };
-}
-
-export async function processWithdrawal(
-  id: string,
-  status: "paid" | "rejected",
-  note: string,
-): Promise<void> {
-  const { error } = await supabase.rpc("process_withdrawal", {
-    _id: id,
-    _status: status,
-    _note: note,
-  });
+    .update(payload)
+    .eq("id", 1);
   if (error) fail(error);
 }
