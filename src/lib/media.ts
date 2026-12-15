@@ -1,7 +1,5 @@
-export const EYE_IMAGE =
-  "https://website.xin";
+export const EYE_IMAGE = "/logo.png";
 
-export const ENVELOPE_IMAGE =
-  "https://website.xin";
+export const ENVELOPE_IMAGE = "/logo.png";
 
-export const DEFAULT_AVATAR = EYE_IMAGE;
+export const DEFAULT_AVATAR = "/logo.png";
