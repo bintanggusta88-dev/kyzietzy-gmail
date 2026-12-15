@@ -175,6 +175,7 @@ export default function Profile() {
   const name = displayName(profile.full_name, profile.email);
   const avatar = !imgFailed && profile.avatar_url ? profile.avatar_url : DEFAULT_AVATAR;
   const refProgress = Math.min(100, Math.round((referralCount / 25) * 100));
+
   return (
     <>
       <PageMeta
@@ -264,8 +265,8 @@ export default function Profile() {
               mendaftar memakai kode referral Anda. Setelah 25 referral terkumpul, saldo Rp 35.000
               otomatis masuk ke <span className="font-semibold text-emerald-300">Saldo Aktif</span>.
             </p>
-
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2.5">
+              <div>
               <div>
                 <p className="text-[11px] text-white/45">Kode unik Anda</p>
                 <p className="font-mono text-base font-bold tracking-wider text-white">
@@ -375,11 +376,6 @@ export default function Profile() {
             </div>
           </Card>
 
-          <Card className="border-brand/25 bg-brand/[0.04]">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <h2 className="text-sm font-semibold text-white">Sesi akun</h2>
-                <p className="mt-0.5 text-xs text-white/50">
           <Card className="border-brand/25 bg-brand/[0.04]">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div>
