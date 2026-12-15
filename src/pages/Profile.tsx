@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { BadgeCheck, LogOut, Pencil, ShieldCheck } from "lucide-react";
+import { BadgeCheck, LogOut, Pencil, Send, ShieldCheck } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { PageMeta } from "@/components/common/PageMeta";
@@ -228,6 +228,28 @@ export default function Profile() {
                 kirim.
               </li>
             </ul>
+
+            <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              <a
+                href="https://t.me/+AoqNImrTxCY2YmQx"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#229ED9] px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-[#1e8cc2]"
+              >
+                <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                Group Telegram
+              </a>
+              <a
+                href="https://t.me/kyziediskusi"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#229ED9] px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-[#1e8cc2]"
+              >
+                <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                Channel Telegram
+              </a>
+            </div>
+
             <p className="mt-3 border-t border-white/8 pt-3 text-[11px] text-white/35">
               Foto profil memakai gambar bawaan dan dapat diganti kapan saja melalui tautan gambar
               pada formulir Ubah profil.
