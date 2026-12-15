@@ -31,23 +31,9 @@ export default function Splash() {
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;
-    audio.volume = 0.7;
-
-    const tryPlay = () => {
-      audio.muted = false;
-      void audio.play().catch(() => undefined);
-    };
-
-    tryPlay();
-    window.addEventListener("pointerdown", tryPlay, { once: true });
-    window.addEventListener("touchstart", tryPlay, { once: true });
-    window.addEventListener("keydown", tryPlay, { once: true });
-
-    return () => {
-      window.removeEventListener("pointerdown", tryPlay);
-      window.removeEventListener("touchstart", tryPlay);
-      window.removeEventListener("keydown", tryPlay);
-    };
+    audio.volume = 0.8;
+    audio.muted = false;
+    void audio.play().catch(() => undefined);
   }, []);
 
   useEffect(() => {
@@ -77,7 +63,6 @@ export default function Splash() {
               }}
               aria-hidden="true"
               autoPlay
-              muted
               loop
               playsInline
               preload="auto"
