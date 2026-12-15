@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Banknote, CheckCircle2, Clock, Power, Save } from "lucide-react";
+import { Banknote, CheckCircle2, Clock, Megaphone, Power, Save, Send } from "lucide-react";
 import { toast } from "sonner";
 import { PageMeta } from "@/components/common/PageMeta";
 import { PageHeader } from "@/components/generated/PageHeader";
@@ -46,6 +46,10 @@ export default function AdminWithdrawals() {
   const [withdrawalOpen, setWithdrawalOpen] = useState(true);
   const [depositOpen, setDepositOpen] = useState(true);
   const [savingSettings, setSavingSettings] = useState(false);
+
+  const [annTitle, setAnnTitle] = useState("Pengumuman Harian");
+  const [annBody, setAnnBody] = useState("");
+  const [sendingAnn, setSendingAnn] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -126,6 +130,32 @@ export default function AdminWithdrawals() {
     }
   };
 
+  const sendAnnouncement = async () => {
+    const title = annTitle.trim() || "Pengumuman Harian";
+    const body = annBody.trim();
+    if (!body) {
+      toast.error("Tulis isi pengumuman terlebih dahulu.");
+      return;
+    }
+    setSendingAnn(true);
+    try {
+      const { data: authData } = await supabase.auth.getUser();
+      const { error } = await supabase.from("announcements").insert({
+        title,
+        body,
+        created_by: authData.user?.id ?? null,
+        is_deleted: false,
+      });
+      if (error) throw error;
+      setAnnBody("");
+      toast.success("Pengumuman harian berhasil dikirim ke seluruh pengguna!");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Gagal mengirim pengumuman.");
+    } finally {
+      setSendingAnn(false);
+    }
+  };
+
   const markSuccess = async (item: WithdrawalItem) => {
     setBusyId(item.id);
     try {
@@ -155,13 +185,56 @@ export default function AdminWithdrawals() {
     <>
       <PageMeta
         title="Konfirmasi Penarikan, Admin KYZIETZY GMAIL"
-        description="Atur tarif setoran, status buka/tutup sistem, dan konfirmasi penarikan saldo pengguna."
+        description="Atur tarif setoran, kirim pengumuman harian, dan konfirmasi penarikan saldo pengguna."
       />
 
       <PageHeader
         title="Konfirmasi penarikan"
-        description="Atur tarif akun, kontrol ON/OFF penarikan & setoran, serta konfirmasi pencairan dana."
+        description="Atur tarif akun, kontrol ON/OFF sistem, kirim pengumuman harian, dan konfirmasi pencairan."
       />
+
+      <Card className="mb-5 space-y-4">
+        <div className="flex items-center gap-2">
+          <Megaphone className="h-4 w-4 text-brand" aria-hidden="true" />
+          <h2 className="text-sm font-semibold text-white">Buat Pengumuman Harian</h2>
+        </div>
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            void sendAnnouncement();
+          }}
+          className="space-y-3"
+        >
+          <Field label="Judul pengumuman" htmlFor="ann-title">
+            <input
+              id="ann-title"
+              type="text"
+              value={annTitle}
+              onChange={(event) => setAnnTitle(event.target.value)}
+              placeholder="Pengumuman Harian"
+              className={fieldClass}
+            />
+          </Field>
+          <Field label="Isi pengumuman untuk seluruh pengguna" htmlFor="ann-body">
+            <textarea
+              id="ann-body"
+              rows={3}
+              value={annBody}
+              onChange={(event) => setAnnBody(event.target.value)}
+              placeholder="Tulis informasi harian untuk semua pengguna di sini..."
+              className={`${fieldClass} min-h-[84px] py-2.5`}
+            />
+          </Field>
+          <Button
+            type="submit"
+            loading={sendingAnn}
+            icon={<Send className="h-4 w-4" aria-hidden="true" />}
+            className="w-full sm:w-auto"
+          >
+            Kirim Pengumuman
+          </Button>
+        </form>
+      </Card>
 
       <Card className="mb-5 space-y-4">
         <div className="grid gap-3 sm:grid-cols-2">
@@ -280,6 +353,7 @@ export default function AdminWithdrawals() {
           </span>
         </button>
       </div>
+
       {loading ? (
         <div className="flex min-h-[30dvh] items-center justify-center">
           <Spinner />
