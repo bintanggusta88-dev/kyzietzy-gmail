@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import { ArrowRight, Mail, RotateCcw, ShieldCheck, UserRound } from "lucide-react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { ArrowRight, Gift, Mail, RotateCcw, ShieldCheck, UserRound } from "lucide-react";
 import { toast } from "sonner";
 import { PageMeta } from "@/components/common/PageMeta";
 import { AuthLayout } from "@/components/generated/AuthLayout";
@@ -11,8 +11,12 @@ import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp
 
 export default function Register() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
+  const [referralCode, setReferralCode] = useState(
+    (searchParams.get("ref") ?? "").trim().toUpperCase(),
+  );
   const [consent, setConsent] = useState(false);
   const [code, setCode] = useState("");
   const [step, setStep] = useState<"form" | "code">("form");
@@ -45,7 +49,13 @@ export default function Register() {
     setError(null);
     const { error: otpError } = await supabase.auth.signInWithOtp({
       email: target,
-      options: { shouldCreateUser: true, data: { full_name: name } },
+      options: {
+        shouldCreateUser: true,
+        data: {
+          full_name: name,
+          referred_by_code: referralCode.trim().toUpperCase() || null,
+        },
+      },
     });
     setLoading(false);
     if (otpError) {
@@ -84,7 +94,16 @@ export default function Register() {
     try {
       await updateMyProfile({ full_name: fullName.trim() });
     } catch {
-      // profil tetap disinkronkan saat login
+      // profil disinkronkan saat login
+    }
+    const { data: userData } = await supabase.auth.getUser();
+    if (userData.user?.id) {
+      await supabase
+        .rpc("handle_referral_registration", {
+          _new_user_id: userData.user.id,
+          _ref_code: referralCode.trim().toUpperCase(),
+        })
+        .catch(() => undefined);
     }
     await supabase.auth.signOut().catch(() => undefined);
     setLoading(false);
@@ -101,7 +120,13 @@ export default function Register() {
     setError(null);
     const { error: otpError } = await supabase.auth.signInWithOtp({
       email,
-      options: { shouldCreateUser: true, data: { full_name: fullName.trim() } },
+      options: {
+        shouldCreateUser: true,
+        data: {
+          full_name: fullName.trim(),
+          referred_by_code: referralCode.trim().toUpperCase() || null,
+        },
+      },
     });
     setLoading(false);
     if (otpError) {
@@ -187,6 +212,23 @@ export default function Register() {
                 value={email}
                 onChange={(event) => setEmail(event.target.value)}
                 className={`${fieldClass} pl-10`}
+              />
+            </div>
+          </Field>
+          <Field label="Kode Referral (Opsional)" htmlFor="register-ref">
+            <div className="relative">
+              <Gift
+                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-white/35"
+                aria-hidden="true"
+              />
+              <input
+                id="register-ref"
+                type="text"
+                aria-label="Kode Referral"
+                placeholder="Contoh: KYZ123ABC"
+                value={referralCode}
+                onChange={(event) => setReferralCode(event.target.value.toUpperCase())}
+                className={`${fieldClass} pl-10 uppercase`}
               />
             </div>
           </Field>
