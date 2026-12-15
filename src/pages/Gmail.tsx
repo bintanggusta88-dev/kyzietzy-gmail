@@ -387,6 +387,8 @@ export default function Gmail() {
 
       <Dialog open={!!selected} onOpenChange={(open) => !open && setSelected(null)}>
         <DialogContent className="border-white/10 bg-ink-900 text-white sm:max-w-md">
+                <Dialog open={!!selected} onOpenChange={(open) => !open && setSelected(null)}>
+        <DialogContent className="border-white/10 bg-ink-900 text-white sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Setorkan email ini?</DialogTitle>
             <DialogDescription className="text-white/55">
@@ -394,10 +396,6 @@ export default function Gmail() {
               menggunakan password <span className="font-mono font-semibold text-emerald-300">goldacok</span> sebelum dikirim.
             </DialogDescription>
           </DialogHeader>
-          <DialogFooter className="gap-2">
-            <Button type="button" variant="ghost" onClick={() => setSelected(null)}>
-              Batal
-            </Button>
           <DialogFooter className="gap-2">
             <Button type="button" variant="ghost" onClick={() => setSelected(null)}>
               Batal
