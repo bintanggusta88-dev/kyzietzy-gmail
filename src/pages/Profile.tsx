@@ -144,7 +144,7 @@ export default function Profile() {
 
   const copyReferral = async () => {
     if (!referralCode) return;
-    const shareLink = `${window.location.origin}/registrasi?ref=${referralCode}`;
+    const shareLink = `https://kyzietzygmail.web.id{referralCode}`;
     try {
       await navigator.clipboard.writeText(
         `Daftar KYZIETZY GMAIL pakai kode referral saya: ${referralCode}\nLink: ${shareLink}`,
