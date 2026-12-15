@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   ArrowUpRight,
@@ -62,7 +62,7 @@ interface Counts {
 }
 
 export default function Dashboard() {
-  const { profile, refresh } = useAuth();
+  const { profile } = useAuth();
   const [counts, setCounts] = useState<Counts | null>(null);
   const [deposits, setDeposits] = useState<GmailDeposit[]>([]);
   const [activities, setActivities] = useState<ActivityLog[]>([]);
@@ -70,42 +70,48 @@ export default function Dashboard() {
   const [settings, setSettings] = useState<PlatformSettings | null>(null);
   const [trend, setTrend] = useState<DepositTrendPoint[]>([]);
   const [availableEmails, setAvailableEmails] = useState<GeneratedAccount[]>([]);
-  const [loading, setLoading] = useState(true);
   const [activeAnnouncement, setActiveAnnouncement] = useState<Announcement | null>(null);
+  const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
+  const refresh = useCallback(async () => {
     if (!profile) return;
-    let active = true;
     setLoading(true);
-    Promise.all([
-      countDeposits(profile.id),
-      listDeposits({ userId: profile.id, limit: 5 }),
-      listActivities({ userId: profile.id, pageSize: 5 }),
-      listAnnouncements({ publishedOnly: true, limit: 3 }),
-      getPlatformSettings(),
-      getDepositTrend(profile.id),
-      listGeneratedAccounts({ userId: profile.id, status: "available" }),
-    ])
-      .then(([depositCounts, depositPage, activityPage, announcementList, platformSettings, trendPoints, generatedList]) => {
-        if (!active) return;
-        setCounts(depositCounts);
-        setDeposits(depositPage.items);
-        setActivities(activityPage.items);
-        setAnnouncements(announcementList);
-        setSettings(platformSettings);
-        setTrend(trendPoints);
-        setAvailableEmails(generatedList);
-      })
-      .catch(() => {
-        if (!active) return;
-        setCounts({ total: 0, pending: 0, reviewing: 0, approved: 0, rejected: 0 });
-      })
-      .finally(() => {
-        if (active) setLoading(false);
+    try {
+      const [
+        depositCounts,
+        depositPage,
+        activityPage,
+        announcementList,
+        platformSettings,
+        trendPoints,
+        generatedList,
+      ] = await Promise.all([
+        countDeposits(profile.id),
+        listDeposits({ userId: profile.id, limit: 5 }),
+        listActivities({ userId: profile.id, limit: 5 }),
+        listAnnouncements().catch(() => []),
+        getPlatformSettings().catch(() => null),
+        getDepositTrend(profile.id, 7).catch(() => []),
+        listGeneratedAccounts({ status: "available" }).catch(() => []),
+      ]);
+      setCounts({
+        total: depositCounts.total,
+        pending: depositCounts.pending,
+        reviewing: 0,
+        approved: depositCounts.approved,
+        rejected: depositCounts.rejected,
       });
-    return () => {
-      active = false;
-    };
+      setDeposits(depositPage.items);
+      setActivities(activityPage.items);
+      setAnnouncements(announcementList);
+      setSettings(platformSettings);
+      setTrend(trendPoints);
+      setAvailableEmails(generatedList);
+    } catch {
+      setCounts({ total: 0, pending: 0, reviewing: 0, approved: 0, rejected: 0 });
+    } finally {
+      setLoading(false);
+    }
   }, [profile]);
 
   useEffect(() => {
@@ -115,12 +121,22 @@ export default function Dashboard() {
   const firstName = displayName(profile?.full_name, profile?.email).split(" ")[0];
   const latest = announcements[0] ?? null;
   const balance = profile?.balance ?? 0;
-  const rate = settings?.rate_per_account ?? 5700;
+  const rate = settings?.rate_per_account ?? 5200;
   const minimum = settings?.min_withdrawal ?? 1200;
-  const trendMax = Math.max(...trend.map((point) => point.count), 1);
-  const weekTotal = trend.reduce((sum, point) => sum + point.count, 0);
-  const weekApproved = trend.reduce((sum, point) => sum + point.approved, 0);
-
+  const normalizedTrend = trend.map((point) => {
+    const raw = point as DepositTrendPoint & { count?: number; fullLabel?: string };
+    const count = Number(raw.count ?? raw.total ?? 0);
+    return {
+      date: raw.date,
+      label: raw.label,
+      fullLabel: raw.fullLabel ?? raw.label,
+      count,
+      approved: Number(raw.approved ?? 0),
+    };
+  });
+  const trendMax = Math.max(...normalizedTrend.map((point) => point.count), 1);
+  const weekTotal = normalizedTrend.reduce((sum, point) => sum + point.count, 0);
+  const weekApproved = normalizedTrend.reduce((sum, point) => sum + point.approved, 0);
   return (
     <>
       <PageMeta
@@ -148,20 +164,22 @@ export default function Dashboard() {
         </div>
         <div className="flex flex-wrap gap-2">
           <Link to="/gmail">
-            <Button size="sm" icon={<Plus className="h-4 w-4" aria-hidden="true" />}>
-              Setoran baru
-            </Button>
+            <Button icon={<Plus className="h-4 w-4" aria-hidden="true" />}>Setoran baru</Button>
+          </Link>
+          <Link to="/saldo">
+            <Button variant="outline">Tarik saldo</Button>
           </Link>
         </div>
       </div>
+
       {profile?.role === "admin" ? (
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-brand/30 bg-brand/[0.08] px-4 py-3">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-brand/30 bg-brand/[0.07] px-4 py-3">
           <div className="flex items-center gap-2.5">
             <ShieldHalf className="h-5 w-5 text-brand" aria-hidden="true" />
             <div>
-              <p className="text-sm font-medium text-white">Mode administrator aktif</p>
+              <p className="text-sm font-medium text-white">Anda administrator</p>
               <p className="text-xs text-white/50">
-                Kelola antrean setoran, tarik saldo, pengguna, dan pengumuman.
+                Setoran pengguna menunggu konfirmasi di panel admin.
               </p>
             </div>
           </div>
@@ -230,22 +248,29 @@ export default function Dashboard() {
                 {counts?.approved ?? 0}
               </p>
             </div>
-            <div className="col-span-2 flex items-center justify-end sm:col-span-1">
-              <Link to="/saldo" className="w-full sm:w-auto">
-                <Button size="sm" variant="outline" className="w-full">
-                  Tarik saldo
-                </Button>
-              </Link>
+            <div className="rounded-xl border border-white/8 bg-white/[0.03] px-3 py-2.5">
+              <p className="text-[11px] text-white/40">Sedang dicek</p>
+              <p className="mt-0.5 text-lg font-semibold text-sky-300">
+                {counts?.reviewing ?? 0}
+              </p>
+            </div>
+            <div className="rounded-xl border border-white/8 bg-white/[0.03] px-3 py-2.5">
+              <p className="text-[11px] text-white/40">Ditolak</p>
+              <p className="mt-0.5 text-lg font-semibold text-brand-soft">
+                {counts?.rejected ?? 0}
+              </p>
             </div>
           </div>
         </div>
       </section>
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
+        <StatCard label="Total setoran" value={counts?.total ?? 0} icon={<Inbox className="h-4 w-4" />} />
         <StatCard
           label="Menunggu"
           value={counts?.pending ?? 0}
-          hint="Menunggu pemeriksaan"
+          accent
+          hint="Dalam antrean admin"
           icon={<Clock3 className="h-4 w-4" />}
         />
         <StatCard
@@ -258,6 +283,44 @@ export default function Dashboard() {
         <StatCard label="Ditolak" value={counts?.rejected ?? 0} icon={<XCircle className="h-4 w-4" />} />
       </div>
 
+      <Card className="mt-4">
+        <div className="flex items-center gap-2">
+          <Megaphone className="h-4 w-4 text-brand" aria-hidden="true" />
+          <h2 className="text-sm font-semibold text-white">Pengumuman</h2>
+        </div>
+        {loading ? (
+          <div className="flex h-24 items-center justify-center">
+            <Spinner />
+          </div>
+        ) : latest ? (
+          <div className="mt-3 space-y-2">
+            {announcements.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setActiveAnnouncement(item)}
+                aria-label={`Buka pengumuman ${item.title}`}
+                className="w-full rounded-xl border border-white/8 bg-white/[0.02] p-3 text-left transition hover:border-brand/35"
+              >
+                <span className="flex items-center gap-2">
+                  <BellRing className="h-3.5 w-3.5 shrink-0 text-brand/80" aria-hidden="true" />
+                  <span className="truncate text-sm font-medium text-white">{item.title}</span>
+                </span>
+                <span className="mt-1 line-clamp-2 block text-xs leading-relaxed text-white/50">
+                  {item.body}
+                </span>
+                <span className="mt-1.5 block text-[11px] text-white/35">
+                  {formatDateTime(item.created_at)}
+                </span>
+              </button>
+            ))}
+          </div>
+        ) : (
+          <p className="mt-3 rounded-xl border border-dashed border-white/10 px-3 py-6 text-center text-xs text-white/40">
+            Belum ada pengumuman yang diterbitkan.
+          </p>
+        )}
+      </Card>
       <Card className="mt-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
@@ -279,14 +342,14 @@ export default function Dashboard() {
           <div className="flex h-40 items-center justify-center">
             <Spinner />
           </div>
-        ) : trend.length === 0 ? (
+        ) : normalizedTrend.length === 0 ? (
           <p className="mt-4 rounded-xl border border-dashed border-white/10 px-3 py-8 text-center text-xs text-white/40">
             Belum ada data tren untuk ditampilkan.
           </p>
         ) : (
           <>
             <div className="mt-5 flex h-44 items-end gap-2 sm:gap-3">
-              {trend.map((point) => (
+              {normalizedTrend.map((point) => (
                 <div key={point.date} className="flex min-w-0 flex-1 flex-col items-center gap-1.5">
                   <span className="text-[11px] font-medium text-white/60">{point.count}</span>
                   <div className="flex h-28 w-full items-end justify-center rounded-lg bg-white/[0.04] px-1 pb-1">
@@ -312,6 +375,7 @@ export default function Dashboard() {
           </>
         )}
       </Card>
+
       <div className="mt-4 grid gap-4 lg:grid-cols-[1.6fr_1fr]">
         <Card className="flex flex-col">
           <div className="flex items-center justify-between gap-3">
@@ -419,6 +483,7 @@ export default function Dashboard() {
             )}
           </div>
         </Card>
+
         <div className="space-y-4">
           <Card>
             <h2 className="text-sm font-semibold text-white">Aksi cepat</h2>
@@ -452,41 +517,6 @@ export default function Dashboard() {
                 <ArrowUpRight className="h-4 w-4 text-brand" aria-hidden="true" />
               </Link>
             </div>
-          </Card>
-
-          <Card>
-            <div className="flex items-center gap-2">
-              <Megaphone className="h-4 w-4 text-brand" aria-hidden="true" />
-              <h2 className="text-sm font-semibold text-white">Pengumuman</h2>
-            </div>
-            {latest ? (
-              <div className="mt-3 space-y-2">
-                {announcements.slice(0, 2).map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => setActiveAnnouncement(item)}
-                    aria-label={`Buka pengumuman ${item.title}`}
-                    className="w-full rounded-xl border border-white/8 bg-white/[0.02] p-3 text-left transition hover:border-brand/35"
-                  >
-                    <span className="flex items-center gap-2">
-                      <BellRing className="h-3.5 w-3.5 shrink-0 text-brand/80" aria-hidden="true" />
-                      <span className="truncate text-sm font-medium text-white">{item.title}</span>
-                    </span>
-                    <span className="mt-1 line-clamp-2 block text-xs leading-relaxed text-white/50">
-                      {item.body}
-                    </span>
-                    <span className="mt-1.5 block text-[11px] text-white/35">
-                      {formatDateTime(item.created_at)}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            ) : (
-              <p className="mt-3 rounded-xl border border-dashed border-white/10 px-3 py-6 text-center text-xs text-white/40">
-                Belum ada pengumuman yang diterbitkan.
-              </p>
-            )}
           </Card>
         </div>
       </div>
