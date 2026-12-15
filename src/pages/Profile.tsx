@@ -1,5 +1,14 @@
 import { useEffect, useState } from "react";
-import { BadgeCheck, LogOut, Pencil, Send, ShieldCheck } from "lucide-react";
+import {
+  BadgeCheck,
+  Check,
+  Copy,
+  Gift,
+  LogOut,
+  Pencil,
+  Send,
+  ShieldCheck,
+} from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { PageMeta } from "@/components/common/PageMeta";
@@ -25,6 +34,7 @@ import {
 import { updateMyProfile } from "@/data/profile";
 import { countDeposits } from "@/data/deposits";
 import { createActivity } from "@/data/activities";
+import { supabase } from "@/lib/supabase";
 import { DEFAULT_AVATAR } from "@/lib/media";
 import { displayName, formatDate, formatRupiah } from "@/lib/format";
 
@@ -41,13 +51,38 @@ export default function Profile() {
   const [error, setError] = useState<string | null>(null);
   const [imgFailed, setImgFailed] = useState(false);
 
+  const [referralCode, setReferralCode] = useState("");
+  const [referralCount, setReferralCount] = useState(0);
+  const [referralClaimed, setReferralClaimed] = useState(false);
+  const [copiedRef, setCopiedRef] = useState(false);
+
   useEffect(() => {
     if (!profile) return;
     let active = true;
     setLoading(true);
-    countDeposits(profile.id)
-      .then((value) => {
-        if (active) setCounts(value);
+    Promise.all([
+      countDeposits(profile.id),
+      supabase
+        .from("profiles")
+        .select("referral_code, referral_reward_claimed")
+        .eq("id", profile.id)
+        .maybeSingle(),
+      supabase
+        .from("profiles")
+        .select("id", { count: "exact", head: true })
+        .eq("referred_by", profile.id),
+    ])
+      .then(([value, myRefRes, refCountRes]) => {
+        if (!active) return;
+        setCounts(value);
+        const row = (myRefRes.data ?? {}) as {
+          referral_code?: string | null;
+          referral_reward_claimed?: boolean;
+        };
+        const fallbackCode = `KYZ${profile.id.replace(/-/g, "").slice(0, 6).toUpperCase()}`;
+        setReferralCode(row.referral_code || fallbackCode);
+        setReferralClaimed(Boolean(row.referral_reward_claimed));
+        setReferralCount(refCountRes.count ?? 0);
       })
       .catch(() => undefined)
       .finally(() => {
@@ -62,6 +97,22 @@ export default function Profile() {
     setFullName(profile?.full_name ?? "");
     setAvatarUrl(profile?.avatar_url ?? "");
   }, [profile?.full_name, profile?.avatar_url]);
+
+  const handleFileAvatar = (file: File | undefined) => {
+    if (!file) return;
+    if (file.size > 1024 * 1024) {
+      setError("Ukuran foto maksimal 1 MB.");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        setAvatarUrl(reader.result);
+        setError(null);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
 
   const save = async () => {
     const name = fullName.trim();
@@ -91,6 +142,21 @@ export default function Profile() {
     }
   };
 
+  const copyReferral = async () => {
+    if (!referralCode) return;
+    const shareLink = `${window.location.origin}/registrasi?ref=${referralCode}`;
+    try {
+      await navigator.clipboard.writeText(
+        `Daftar KYZIETZY GMAIL pakai kode referral saya: ${referralCode}\nLink: ${shareLink}`,
+      );
+      setCopiedRef(true);
+      toast.success("Kode & link referral disalin!");
+      setTimeout(() => setCopiedRef(false), 2500);
+    } catch {
+      toast.info(`Kode referral Anda: ${referralCode}`);
+    }
+  };
+
   const handleSignOut = async () => {
     if (signingOut) return;
     setSigningOut(true);
@@ -108,17 +174,17 @@ export default function Profile() {
 
   const name = displayName(profile.full_name, profile.email);
   const avatar = !imgFailed && profile.avatar_url ? profile.avatar_url : DEFAULT_AVATAR;
-
+  const refProgress = Math.min(100, Math.round((referralCount / 25) * 100));
   return (
     <>
       <PageMeta
         title="Profil, KYZIETZY GMAIL"
-        description="Kelola nama tampilan, foto profil, ringkasan setoran, dan akses keluar akun."
+        description="Kelola nama tampilan, foto profil, kode referral, ringkasan setoran, dan akses keluar akun."
       />
 
       <PageHeader
         title="Profil"
-        description="Identitas akun dan ringkasan aktivitas setoran Anda."
+        description="Identitas akun, kode referral, dan ringkasan aktivitas setoran Anda."
         actions={
           <>
             <Link to="/pengaturan">
@@ -134,6 +200,7 @@ export default function Profile() {
           </>
         }
       />
+
       <div className="grid gap-4 lg:grid-cols-[1fr_1.4fr]">
         <Card className="flex flex-col items-center text-center">
           <div className="relative h-28 w-28 overflow-hidden rounded-2xl border border-white/12 bg-ink-800">
@@ -180,6 +247,63 @@ export default function Profile() {
             <StatCard label="Disetujui" value={loading ? "…" : counts.approved} />
             <StatCard label="Ditolak" value={loading ? "…" : counts.rejected} />
           </div>
+
+          <Card>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Gift className="h-4 w-4 text-brand" aria-hidden="true" />
+                <h2 className="text-sm font-semibold text-white">Kode Referral Saya</h2>
+              </div>
+              <span className="rounded-full border border-emerald-400/30 bg-emerald-400/10 px-2.5 py-0.5 text-[11px] font-medium text-emerald-300">
+                Bonus Rp 35.000
+              </span>
+            </div>
+            <p className="mt-2 text-xs leading-relaxed text-white/60">
+              Setiap referral dibiayai <span className="font-semibold text-white">Rp 35.000</span>{" "}
+              dengan target <span className="font-semibold text-white">25 pengguna</span> yang
+              mendaftar memakai kode referral Anda. Setelah 25 referral terkumpul, saldo Rp 35.000
+              otomatis masuk ke <span className="font-semibold text-emerald-300">Saldo Aktif</span>.
+            </p>
+
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2.5">
+              <div>
+                <p className="text-[11px] text-white/45">Kode unik Anda</p>
+                <p className="font-mono text-base font-bold tracking-wider text-white">
+                  {referralCode || "MEMUAT..."}
+                </p>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => void copyReferral()}
+                icon={
+                  copiedRef ? (
+                    <Check className="h-3.5 w-3.5 text-emerald-300" aria-hidden="true" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                  )
+                }
+              >
+                {copiedRef ? "Tersalin" : "Salin kode & link"}
+              </Button>
+            </div>
+
+            <div className="mt-3">
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-white/60">Progres target referral</span>
+                <span className="font-semibold text-white">
+                  {referralCount} / 25 pengguna {referralClaimed ? "(Cair ke Saldo)" : ""}
+                </span>
+              </div>
+              <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-white/10">
+                <div
+                  className="h-full rounded-full bg-brand transition-[width] duration-300"
+                  style={{ width: `${refProgress}%` }}
+                />
+              </div>
+            </div>
+          </Card>
 
           <Card>
             <div className="flex items-center gap-2">
@@ -231,7 +355,7 @@ export default function Profile() {
 
             <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               <a
-                href="https://t.me/+AoqNImrTxCY2YmQx"
+                href="https://t.me"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#229ED9] px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-[#1e8cc2]"
@@ -240,7 +364,7 @@ export default function Profile() {
                 Group Telegram
               </a>
               <a
-                href="https://t.me/kyziediskusi"
+                href="https://t.me"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#229ED9] px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-[#1e8cc2]"
@@ -249,13 +373,13 @@ export default function Profile() {
                 Channel Telegram
               </a>
             </div>
-
-            <p className="mt-3 border-t border-white/8 pt-3 text-[11px] text-white/35">
-              Foto profil memakai gambar bawaan dan dapat diganti kapan saja melalui tautan gambar
-              pada formulir Ubah profil.
-            </p>
           </Card>
 
+          <Card className="border-brand/25 bg-brand/[0.04]">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h2 className="text-sm font-semibold text-white">Sesi akun</h2>
+                <p className="mt-0.5 text-xs text-white/50">
           <Card className="border-brand/25 bg-brand/[0.04]">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div>
@@ -284,7 +408,7 @@ export default function Profile() {
           <DialogHeader>
             <DialogTitle>Ubah profil</DialogTitle>
             <DialogDescription className="text-white/50">
-              Email akun tidak dapat diubah karena terikat pada verifikasi masuk.
+              Ubah nama tampilan atau pilih foto profil dari galeri HP Anda.
             </DialogDescription>
           </DialogHeader>
           <form
@@ -304,14 +428,23 @@ export default function Profile() {
                 className={fieldClass}
               />
             </Field>
+            <Field label="Pilih foto dari galeri HP" htmlFor="profile-file">
+              <input
+                id="profile-file"
+                type="file"
+                accept="image/*"
+                onChange={(event) => handleFileAvatar(event.target.files?.[0])}
+                className="block w-full text-xs text-white/70 file:mr-3 file:rounded-lg file:border-0 file:bg-brand file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white"
+              />
+            </Field>
             <Field
-              label="Tautan foto profil"
+              label="Atau tautan foto profil"
               htmlFor="profile-avatar"
               hint="Opsional. Kosongkan untuk memakai gambar bawaan."
             >
               <input
                 id="profile-avatar"
-                type="url"
+                type="text"
                 aria-label="Tautan foto profil"
                 value={avatarUrl}
                 onChange={(event) => setAvatarUrl(event.target.value)}
