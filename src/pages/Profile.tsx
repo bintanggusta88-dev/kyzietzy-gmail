@@ -201,7 +201,6 @@ export default function Profile() {
           </>
         }
       />
-
       <div className="grid gap-4 lg:grid-cols-[1fr_1.4fr]">
         <Card className="flex flex-col items-center text-center">
           <div className="relative h-28 w-28 overflow-hidden rounded-2xl border border-white/12 bg-ink-800">
@@ -265,8 +264,8 @@ export default function Profile() {
               mendaftar memakai kode referral Anda. Setelah 25 referral terkumpul, saldo Rp 35.000
               otomatis masuk ke <span className="font-semibold text-emerald-300">Saldo Aktif</span>.
             </p>
+
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2.5">
-              <div>
               <div>
                 <p className="text-[11px] text-white/45">Kode unik Anda</p>
                 <p className="font-mono text-base font-bold tracking-wider text-white">
