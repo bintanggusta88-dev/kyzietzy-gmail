@@ -41,8 +41,8 @@
   --accent-foreground: 0 0% 100%;
   --destructive: 0 100% 45%;
   --destructive-foreground: 0 0% 100%;
-  --border: 0 0% 100% / 0.1;
-  --input: 0 0% 100% / 0.12;
+  --border: 0 100% 55% / 0.35;
+  --input: 0 100% 55% / 0.3;
   --ring: 0 100% 53%;
   --radius: 1rem;
   color-scheme: dark;
@@ -61,4 +61,101 @@ body {
   font-family: "Space Grotesk", system-ui, -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+}
+
+/* Latar belakang sambaran petir merah lambat berulang */
+.kx-lightning-bg {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 0%, rgba(255, 16, 16, 0.14), transparent 65%);
+}
+
+.kx-lightning-flash {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 35% 20%, rgba(255, 24, 24, 0.22), transparent 60%);
+  opacity: 0;
+  animation: kxSlowFlash 7s infinite ease-in-out;
+}
+
+.kx-lightning-bolt {
+  position: absolute;
+  width: 180px;
+  height: 460px;
+  opacity: 0;
+  filter: drop-shadow(0 0 8px #ff1010) drop-shadow(0 0 22px #ff0000);
+}
+
+.kx-bolt-1 {
+  top: -20px;
+  left: 8%;
+  animation: kxSlowBolt 7s infinite ease-in-out;
+}
+
+.kx-bolt-2 {
+  top: 10%;
+  right: 6%;
+  animation: kxSlowBolt 7s infinite ease-in-out 3.5s;
+}
+
+@keyframes kxSlowFlash {
+  0%, 42%, 52%, 100% {
+    opacity: 0;
+  }
+  45% {
+    opacity: 0.85;
+  }
+  47% {
+    opacity: 0.2;
+  }
+  49% {
+    opacity: 0.95;
+  }
+}
+
+@keyframes kxSlowBolt {
+  0%, 41%, 54%, 100% {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  44% {
+    opacity: 0.95;
+    transform: scale(1);
+  }
+  46% {
+    opacity: 0.25;
+  }
+  49% {
+    opacity: 1;
+    transform: scale(1.02);
+  }
+}
+
+/* Efek border petir merah menyala pada panel, kartu, dan input */
+.kx-panel,
+[class*="rounded-2xl"][class*="border"],
+[class*="rounded-xl"][class*="border"] {
+  border-color: rgba(255, 28, 28, 0.42) !important;
+  box-shadow:
+    0 0 12px rgba(255, 16, 16, 0.16),
+    inset 0 0 8px rgba(255, 16, 16, 0.08);
+  animation: kxBorderPulse 4.5s infinite ease-in-out;
+}
+
+@keyframes kxBorderPulse {
+  0%, 100% {
+    border-color: rgba(255, 28, 28, 0.35);
+    box-shadow:
+      0 0 10px rgba(255, 16, 16, 0.14),
+      inset 0 0 6px rgba(255, 16, 16, 0.06);
+  }
+  50% {
+    border-color: rgba(255, 45, 45, 0.78);
+    box-shadow:
+      0 0 18px rgba(255, 20, 20, 0.32),
+      inset 0 0 10px rgba(255, 20, 20, 0.14);
+  }
 }
