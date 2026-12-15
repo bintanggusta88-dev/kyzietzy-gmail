@@ -29,6 +29,13 @@ export interface DepositFilters {
   offset?: number;
 }
 
+export interface DepositTrendPoint {
+  date: string;
+  label: string;
+  total: number;
+  approved: number;
+}
+
 function fail(error: unknown): never {
   if (error instanceof Error) throw error;
   if (error && typeof error === "object" && "message" in error) {
@@ -185,4 +192,42 @@ export async function countDeposits(userId?: string): Promise<{
     approved: rows.filter((r) => r.status === "approved").length,
     rejected: rows.filter((r) => r.status === "rejected").length,
   };
+}
+
+export async function getDepositTrend(
+  userId?: string,
+  days = 7,
+): Promise<DepositTrendPoint[]> {
+  const start = new Date();
+  start.setDate(start.getDate() - (days - 1));
+  start.setHours(0, 0, 0, 0);
+
+  let query = supabase
+    .from("gmail_deposits")
+    .select("created_at, status")
+    .or("is_deleted.eq.false,is_deleted.is.null")
+    .gte("created_at", start.toISOString());
+
+  if (userId) query = query.eq("user_id", userId);
+  const { data, error } = await query;
+  if (error) fail(error);
+
+  const rows = (data ?? []) as { created_at: string; status: string }[];
+  const points: DepositTrendPoint[] = [];
+
+  for (let i = 0; i < days; i++) {
+    const d = new Date(start);
+    d.setDate(start.getDate() + i);
+    const key = d.toISOString().slice(0, 10);
+    const label = d.toLocaleDateString("id-ID", { day: "2-digit", month: "short" });
+    const matched = rows.filter((r) => (r.created_at ?? "").slice(0, 10) === key);
+    points.push({
+      date: key,
+      label,
+      total: matched.length,
+      approved: matched.filter((r) => r.status === "approved").length,
+    });
+  }
+
+  return points;
 }
