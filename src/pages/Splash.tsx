@@ -7,7 +7,6 @@ import { useAuth } from "@/components/generated/AuthProvider";
 const LOCAL_VIDEO = "/loading.mp4";
 const FALLBACK_VIDEO =
   "https://website.xin";
-const SPLASH_MUSIC = "/music.mp3";
 
 const LOADING_MS = 20000;
 
@@ -18,7 +17,6 @@ export default function Splash() {
   const [done, setDone] = useState(false);
   const [videoSrc, setVideoSrc] = useState(LOCAL_VIDEO);
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
 
   useEffect(() => {
     const started = Date.now();
@@ -46,24 +44,6 @@ export default function Splash() {
       video.muted = true;
       void video.play().catch(() => undefined);
     }
-
-    const audio = audioRef.current;
-    if (!audio) return;
-    audio.volume = 0.8;
-
-    const startAudio = () => {
-      audio.muted = false;
-      void audio.play().catch(() => undefined);
-    };
-
-    startAudio();
-    document.addEventListener("touchstart", startAudio, { passive: true });
-    document.addEventListener("pointerdown", startAudio, { passive: true });
-
-    return () => {
-      document.removeEventListener("touchstart", startAudio);
-      document.removeEventListener("pointerdown", startAudio);
-    };
   }, []);
 
   return (
@@ -72,8 +52,6 @@ export default function Splash() {
         title="KYZIETZY GMAIL, Ruang kerja setoran akun Gmail"
         description="Catat setoran akun Gmail, pantau status peninjauan admin, dan telusuri riwayat aktivitas dalam satu ruang kerja privat."
       />
-
-      <audio ref={audioRef} src={SPLASH_MUSIC} autoPlay loop preload="auto" />
 
       <div className="relative flex w-full max-w-sm flex-col items-center">
         <div className="w-full max-w-[320px]">
