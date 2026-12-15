@@ -12,9 +12,10 @@ const SPLASH_MUSIC = "/music.mp3";
 const LOADING_MS = 20000;
 
 export default function Splash() {
-  const { session, loading } = useAuth();
+  const { session } = useAuth();
   const navigate = useNavigate();
   const [progress, setProgress] = useState(0);
+  const [done, setDone] = useState(false);
   const [videoSrc, setVideoSrc] = useState(LOCAL_VIDEO);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -22,12 +23,22 @@ export default function Splash() {
   useEffect(() => {
     const started = Date.now();
     const timer = setInterval(() => {
-      setProgress(Math.min(100, ((Date.now() - started) / LOADING_MS) * 100));
-    }, 200);
+      const pct = Math.min(100, ((Date.now() - started) / LOADING_MS) * 100);
+      setProgress(pct);
+      if (pct >= 100) {
+        clearInterval(timer);
+        setDone(true);
+      }
+    }, 150);
     return () => {
       clearInterval(timer);
     };
   }, []);
+
+  useEffect(() => {
+    if (!done) return;
+    navigate(session ? "/dashboard" : "/login", { replace: true });
+  }, [done, session, navigate]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -54,14 +65,6 @@ export default function Splash() {
       document.removeEventListener("pointerdown", startAudio);
     };
   }, []);
-
-  useEffect(() => {
-    if (loading) return;
-    const timer = setTimeout(() => {
-      navigate(session ? "/dashboard" : "/login", { replace: true });
-    }, LOADING_MS);
-    return () => clearTimeout(timer);
-  }, [loading, session, navigate]);
 
   return (
     <div className="kx-shell relative flex min-h-[100dvh] flex-col items-center justify-center overflow-hidden px-6 text-center">
