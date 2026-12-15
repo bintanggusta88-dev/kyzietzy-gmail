@@ -8,7 +8,6 @@ import {
   Button,
   Card,
   EmptyState,
-  FilterTabs,
   Spinner,
 } from "@/components/generated/ui";
 import { supabase } from "@/lib/supabase";
@@ -113,15 +112,35 @@ export default function AdminWithdrawals() {
         description="Kelola permintaan pencairan dana pengguna antara status Pending dan Success."
       />
 
-      <div className="mb-5">
-        <FilterTabs
-          value={tab}
-          onChange={setTab}
-          options={[
-            { value: "pending", label: "Pending", count: pendingItems.length },
-            { value: "success", label: "Success", count: successItems.length },
-          ]}
-        />
+      <div className="mb-5 flex gap-2">
+        <button
+          type="button"
+          onClick={() => setTab("pending")}
+          className={`inline-flex items-center gap-2 rounded-xl border px-4 py-2 text-xs font-medium transition ${
+            tab === "pending"
+              ? "border-brand bg-brand/15 text-white"
+              : "border-white/10 bg-white/[0.03] text-white/60 hover:text-white"
+          }`}
+        >
+          Pending
+          <span className="rounded-full bg-white/10 px-2 py-0.5 text-[11px]">
+            {pendingItems.length}
+          </span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab("success")}
+          className={`inline-flex items-center gap-2 rounded-xl border px-4 py-2 text-xs font-medium transition ${
+            tab === "success"
+              ? "border-emerald-500/60 bg-emerald-500/15 text-emerald-300"
+              : "border-white/10 bg-white/[0.03] text-white/60 hover:text-white"
+          }`}
+        >
+          Success
+          <span className="rounded-full bg-white/10 px-2 py-0.5 text-[11px]">
+            {successItems.length}
+          </span>
+        </button>
       </div>
 
       {loading ? (
