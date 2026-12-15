@@ -1,15 +1,15 @@
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
-import { FileStack, LogOut, MailPlus } from "lucide-react";
+import { Banknote, FileStack, LogOut, MailPlus } from "lucide-react";
 import { useAuth } from "@/components/generated/AuthProvider";
 import { Brand } from "@/components/generated/Brand";
 import { cn } from "@/lib/utils";
 
-const ADMIN_BG_VIDEO =
-  "https://website.xin";
+const ADMIN_BG_VIDEO = "/loading.mp4";
 
 const adminNav = [
   { to: "/admin/setoran", label: "Konfirmasi setoran", icon: FileStack },
   { to: "/admin/generate", label: "Generated Gmail", icon: MailPlus },
+  { to: "/admin/penarikan", label: "Konfirmasi penarikan", icon: Banknote },
 ];
 
 export function AdminShell() {
