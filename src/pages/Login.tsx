@@ -30,11 +30,11 @@ export default function Login() {
   const [resendIn, setResendIn] = useState(0);
 
   useEffect(() => {
-    if (!session || !profile) return;
-    const fallback = profile.role === "admin" ? "/admin/setoran" : "/dashboard";
+    if (!session) return;
+    const fallback = profile?.role === "admin" ? "/admin/setoran" : "/dashboard";
     const target = initial.from && initial.from.startsWith("/") ? initial.from : fallback;
     navigate(target, { replace: true });
-  }, [session, profile, initial.from, navigate]);
+  }, [session, profile?.role, initial.from, navigate]);
 
   useEffect(() => {
     if (resendIn <= 0) return;
@@ -98,11 +98,13 @@ export default function Login() {
       }
     }
 
-    setLoading(false);
     if (!verified) {
+      setLoading(false);
       setError("Kode tidak valid atau sudah kedaluwarsa. Minta kode baru.");
       return;
     }
+
+    navigate("/dashboard", { replace: true });
   };
   return (
     <AuthLayout
