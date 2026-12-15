@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Banknote, CheckCircle2, Clock } from "lucide-react";
+import { Banknote, CheckCircle2, Clock, Power, Save } from "lucide-react";
 import { toast } from "sonner";
 import { PageMeta } from "@/components/common/PageMeta";
 import { PageHeader } from "@/components/generated/PageHeader";
@@ -8,8 +8,15 @@ import {
   Button,
   Card,
   EmptyState,
+  Field,
   Spinner,
+  fieldClass,
 } from "@/components/generated/ui";
+import {
+  DEFAULT_CLOSED_MESSAGE,
+  getPlatformSettings,
+  updatePlatformSettings,
+} from "@/data/balance";
 import { supabase } from "@/lib/supabase";
 import { formatDate, formatRupiah } from "@/lib/format";
 
@@ -34,15 +41,31 @@ export default function AdminWithdrawals() {
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
 
+  const [rateInput, setRateInput] = useState("5200");
+  const [minInput, setMinInput] = useState("1200");
+  const [withdrawalOpen, setWithdrawalOpen] = useState(true);
+  const [depositOpen, setDepositOpen] = useState(true);
+  const [savingSettings, setSavingSettings] = useState(false);
+
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const { data, error } = await supabase
-        .from("withdrawals")
-        .select("*")
-        .or("is_deleted.eq.false,is_deleted.is.null")
-        .order("created_at", { ascending: false });
+      const [settings, { data, error }] = await Promise.all([
+        getPlatformSettings().catch(() => null),
+        supabase
+          .from("withdrawals")
+          .select("*")
+          .or("is_deleted.eq.false,is_deleted.is.null")
+          .order("created_at", { ascending: false }),
+      ]);
       if (error) throw error;
+
+      if (settings) {
+        setRateInput(String(settings.rate_per_account));
+        setMinInput(String(settings.min_withdrawal));
+        setWithdrawalOpen(settings.withdrawal_open);
+        setDepositOpen(settings.deposit_open);
+      }
 
       const rows = (data ?? []) as WithdrawalItem[];
       const userIds = Array.from(new Set(rows.map((r) => r.user_id)));
@@ -75,6 +98,34 @@ export default function AdminWithdrawals() {
     void load();
   }, [load]);
 
+  const saveControls = async (nextWithdrawal = withdrawalOpen, nextDeposit = depositOpen) => {
+    const rate = Number(rateInput);
+    const min = Number(minInput);
+    if (!Number.isFinite(rate) || rate < 0) {
+      toast.error("Nominal tarif tidak valid.");
+      return;
+    }
+    if (!Number.isFinite(min) || min < 0) {
+      toast.error("Nominal minimal penarikan tidak valid.");
+      return;
+    }
+    setSavingSettings(true);
+    try {
+      await updatePlatformSettings(rate, min, {
+        withdrawal_open: nextWithdrawal,
+        deposit_open: nextDeposit,
+        deposit_closed_message: DEFAULT_CLOSED_MESSAGE,
+      });
+      setWithdrawalOpen(nextWithdrawal);
+      setDepositOpen(nextDeposit);
+      toast.success("Pengaturan tarif & status sistem disimpan.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Gagal menyimpan pengaturan.");
+    } finally {
+      setSavingSettings(false);
+    }
+  };
+
   const markSuccess = async (item: WithdrawalItem) => {
     setBusyId(item.id);
     try {
@@ -104,13 +155,100 @@ export default function AdminWithdrawals() {
     <>
       <PageMeta
         title="Konfirmasi Penarikan, Admin KYZIETZY GMAIL"
-        description="Tinjau pengajuan penarikan saldo pengguna dan konfirmasi pembayaran."
+        description="Atur tarif setoran, status buka/tutup sistem, dan konfirmasi penarikan saldo pengguna."
       />
 
       <PageHeader
         title="Konfirmasi penarikan"
-        description="Kelola permintaan pencairan dana pengguna antara status Pending dan Success."
+        description="Atur tarif akun, kontrol ON/OFF penarikan & setoran, serta konfirmasi pencairan dana."
       />
+
+      <Card className="mb-5 space-y-4">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-3">
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-white">Status Penarikan Saldo</p>
+              <p className="mt-0.5 text-[11px] text-white/50">
+                {withdrawalOpen ? "ON · Pengguna bisa tarik saldo" : "OFF · Penarikan ditutup sementara"}
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={savingSettings}
+              onClick={() => void saveControls(!withdrawalOpen, depositOpen)}
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+                withdrawalOpen
+                  ? "bg-emerald-500 text-ink-950"
+                  : "border border-brand/40 bg-brand/15 text-brand-soft"
+              }`}
+            >
+              <Power className="h-3.5 w-3.5" aria-hidden="true" />
+              {withdrawalOpen ? "ON" : "OFF"}
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-3">
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-white">Status Setoran Gmail</p>
+              <p className="mt-0.5 text-[11px] text-white/50">
+                {depositOpen ? "ON · Setoran dibuka" : "OFF · Target client tercapai"}
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={savingSettings}
+              onClick={() => void saveControls(withdrawalOpen, !depositOpen)}
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+                depositOpen
+                  ? "bg-emerald-500 text-ink-950"
+                  : "border border-brand/40 bg-brand/15 text-brand-soft"
+              }`}
+            >
+              <Power className="h-3.5 w-3.5" aria-hidden="true" />
+              {depositOpen ? "ON" : "OFF"}
+            </button>
+          </div>
+        </div>
+
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            void saveControls(withdrawalOpen, depositOpen);
+          }}
+          className="grid gap-3 border-t border-white/10 pt-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end"
+        >
+          <Field label="Tarif per akun disetujui (Rp)" htmlFor="admin-rate">
+            <input
+              id="admin-rate"
+              type="number"
+              min={0}
+              step={100}
+              value={rateInput}
+              onChange={(event) => setRateInput(event.target.value)}
+              className={fieldClass}
+            />
+          </Field>
+          <Field label="Minimal penarikan (Rp)" htmlFor="admin-min-wd">
+            <input
+              id="admin-min-wd"
+              type="number"
+              min={0}
+              step={100}
+              value={minInput}
+              onChange={(event) => setMinInput(event.target.value)}
+              className={fieldClass}
+            />
+          </Field>
+          <Button
+            type="submit"
+            loading={savingSettings}
+            icon={<Save className="h-4 w-4" aria-hidden="true" />}
+            className="w-full sm:w-auto"
+          >
+            Simpan tarif
+          </Button>
+        </form>
+      </Card>
 
       <div className="mb-5 flex gap-2">
         <button
@@ -142,7 +280,6 @@ export default function AdminWithdrawals() {
           </span>
         </button>
       </div>
-
       {loading ? (
         <div className="flex min-h-[30dvh] items-center justify-center">
           <Spinner />
