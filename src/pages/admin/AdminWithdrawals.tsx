@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Check, ChevronLeft, ChevronRight, Landmark, Save, X } from "lucide-react";
+import { Banknote, CheckCircle2, Clock } from "lucide-react";
 import { toast } from "sonner";
 import { PageMeta } from "@/components/common/PageMeta";
 import { PageHeader } from "@/components/generated/PageHeader";
@@ -8,394 +8,182 @@ import {
   Button,
   Card,
   EmptyState,
-  Field,
+  FilterTabs,
   Spinner,
-  fieldClass,
 } from "@/components/generated/ui";
-import {
-  getPlatformSettings,
-  listWithdrawals,
-  processWithdrawal,
-  updatePlatformSettings,
-  type Withdrawal,
-  type WithdrawalStatus,
-} from "@/data/balance";
-import { listMembers, type MemberRow } from "@/data/profile";
-import { createActivity } from "@/data/activities";
-import { formatDateTime, formatRupiah } from "@/lib/format";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { supabase } from "@/lib/supabase";
+import { formatDate, formatRupiah } from "@/lib/format";
 
-const statusLabel: Record<WithdrawalStatus, string> = {
-  pending: "Menunggu",
-  processing: "Diproses",
-  paid: "Dibayar",
-  rejected: "Ditolak",
-};
+interface WithdrawalItem {
+  id: string;
+  user_id: string;
+  amount: number;
+  bank_name: string;
+  account_number: string;
+  account_holder: string;
+  status: string;
+  admin_note: string | null;
+  created_at: string;
+  user_email?: string;
+}
 
-const statusTone: Record<WithdrawalStatus, string> = {
-  pending: "pending",
-  processing: "pending",
-  paid: "approved",
-  rejected: "rejected",
-};
-
-const filters: { value: WithdrawalStatus | "all"; label: string }[] = [
-  { value: "pending", label: "Menunggu" },
-  { value: "paid", label: "Dibayar" },
-  { value: "rejected", label: "Ditolak" },
-  { value: "all", label: "Semua" },
-];
+type TabKey = "pending" | "success";
 
 export default function AdminWithdrawals() {
-  const [status, setStatus] = useState<WithdrawalStatus | "all">("pending");
-  const [page, setPage] = useState(1);
-  const pageSize = 15;
-  const [items, setItems] = useState<Withdrawal[]>([]);
-  const [total, setTotal] = useState(0);
-  const [members, setMembers] = useState<MemberRow[]>([]);
+  const [tab, setTab] = useState<TabKey>("pending");
+  const [items, setItems] = useState<WithdrawalItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [rate, setRate] = useState("5700");
-  const [minimum, setMinimum] = useState("1200");
-  const [savingSettings, setSavingSettings] = useState(false);
-  const [target, setTarget] = useState<Withdrawal | null>(null);
-  const [decision, setDecision] = useState<"paid" | "rejected">("paid");
-  const [note, setNote] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [working, setWorking] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [pageData, memberList, settings] = await Promise.all([
-        listWithdrawals({ status, limit: pageSize, offset: (page - 1) * pageSize }),
-        listMembers(),
-        getPlatformSettings(),
-      ]);
-      setItems(pageData.items);
-      setTotal(pageData.total);
-      setMembers(memberList);
-      setRate(String(settings.rate_per_account));
-      setMinimum(String(settings.min_withdrawal));
+      const { data, error } = await supabase
+        .from("withdrawals")
+        .select("*")
+        .or("is_deleted.eq.false,is_deleted.is.null")
+        .order("created_at", { ascending: false });
+      if (error) throw error;
+
+      const rows = (data ?? []) as WithdrawalItem[];
+      const userIds = Array.from(new Set(rows.map((r) => r.user_id)));
+      const emailMap = new Map<string, string>();
+      if (userIds.length > 0) {
+        const { data: profiles } = await supabase
+          .from("profiles")
+          .select("id, email")
+          .in("id", userIds);
+        for (const p of (profiles ?? []) as { id: string; email: string | null }[]) {
+          if (p.email) emailMap.set(p.id, p.email);
+        }
+      }
+
+      setItems(
+        rows.map((r) => ({
+          ...r,
+          amount: Number(r.amount ?? 0),
+          user_email: emailMap.get(r.user_id) ?? "Pengguna",
+        })),
+      );
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Gagal memuat penarikan");
+      toast.error(err instanceof Error ? err.message : "Gagal memuat data penarikan.");
     } finally {
       setLoading(false);
     }
-  }, [status, page]);
+  }, []);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  const ownerOf = (userId: string) => members.find((member) => member.id === userId);
-
-  const saveSettings = async () => {
-    const rateValue = Number(rate);
-    const minValue = Number(minimum);
-    if (!Number.isFinite(rateValue) || rateValue < 0) {
-      toast.error("Tarif per akun tidak valid");
-      return;
-    }
-    if (!Number.isFinite(minValue) || minValue < 0) {
-      toast.error("Batas minimal tidak valid");
-      return;
-    }
-    setSavingSettings(true);
+  const markSuccess = async (item: WithdrawalItem) => {
+    setBusyId(item.id);
     try {
-      await updatePlatformSettings(rateValue, minValue);
-      toast.success("Tarif dan batas minimal diperbarui");
+      const { error } = await supabase
+        .from("withdrawals")
+        .update({
+          status: "paid",
+          admin_note: "Pembayaran telah berhasil dikirim oleh admin.",
+          processed_at: new Date().toISOString(),
+        })
+        .eq("id", item.id);
+      if (error) throw error;
+      toast.success(`Penarikan ${formatRupiah(item.amount)} ditandai Success.`);
       await load();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Gagal menyimpan tarif");
+      toast.error(err instanceof Error ? err.message : "Gagal memproses konfirmasi.");
     } finally {
-      setSavingSettings(false);
+      setBusyId(null);
     }
   };
 
-  const openProcess = (item: Withdrawal) => {
-    setTarget(item);
-    setDecision("paid");
-    setNote("");
-    setError(null);
-  };
-
-  const submitProcess = async () => {
-    if (!target) return;
-    if (!(note.trim().length >= 4)) {
-      setError("Tuliskan catatan minimal 4 karakter agar pengguna memahami statusnya.");
-      return;
-    }
-    setWorking(true);
-    setError(null);
-    try {
-      await processWithdrawal(target.id, decision, note.trim());
-      await createActivity({
-        type: "security",
-        title: decision === "paid" ? "Penarikan dibayar" : "Penarikan ditolak",
-        description: `Penarikan ${formatRupiah(target.amount)}: ${note.trim()}`,
-        status: decision === "paid" ? "approved" : "rejected",
-        user_id: target.user_id,
-        entity_type: "account",
-        entity_id: target.id,
-      });
-      toast.success(decision === "paid" ? "Penarikan ditandai dibayar" : "Penarikan ditolak");
-      setTarget(null);
-      await load();
-    } catch (err) {
-      const message = err instanceof Error ? err.message : "Gagal memproses penarikan";
-      setError(message);
-      toast.error(message);
-    } finally {
-      setWorking(false);
-    }
-  };
-  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const pendingItems = items.filter((i) => i.status === "pending" || i.status === "processing");
+  const successItems = items.filter((i) => i.status === "paid" || i.status === "success");
+  const visible = tab === "pending" ? pendingItems : successItems;
 
   return (
     <>
       <PageMeta
-        title="Penarikan Saldo, Panel Admin KYZIETZY GMAIL"
-        description="Proses permintaan penarikan saldo pengguna, atur tarif per akun dan batas minimal penarikan."
+        title="Konfirmasi Penarikan, Admin KYZIETZY GMAIL"
+        description="Tinjau pengajuan penarikan saldo pengguna dan konfirmasi pembayaran."
       />
+
       <PageHeader
-        title="Penarikan saldo"
-        description="Cairkan permintaan penarikan melalui transfer bank manual, lalu tandai dibayar atau tolak dengan catatan."
+        title="Konfirmasi penarikan"
+        description="Kelola permintaan pencairan dana pengguna antara status Pending dan Success."
       />
 
-      <Card className="mb-4">
-        <div className="flex flex-wrap items-end gap-3">
-          <Field label="Tarif per akun disetujui" htmlFor="rate-per-account" className="w-full sm:w-52">
-            <input
-              id="rate-per-account"
-              type="number"
-              min={0}
-              value={rate}
-              onChange={(event) => setRate(event.target.value)}
-              aria-label="Tarif per akun disetujui"
-              className={fieldClass}
-            />
-          </Field>
-          <Field label="Minimal penarikan" htmlFor="min-withdrawal" className="w-full sm:w-52">
-            <input
-              id="min-withdrawal"
-              type="number"
-              min={0}
-              value={minimum}
-              onChange={(event) => setMinimum(event.target.value)}
-              aria-label="Minimal penarikan"
-              className={fieldClass}
-            />
-          </Field>
-          <Button
-            onClick={() => void saveSettings()}
-            loading={savingSettings}
-            icon={<Save className="h-4 w-4" aria-hidden="true" />}
-          >
-            Simpan tarif
-          </Button>
-        </div>
-        <p className="mt-2 text-[11px] text-white/40">
-          Tarif berlaku untuk setoran berikutnya yang disetujui. Saldo yang sudah masuk tidak
-          berubah.
-        </p>
-      </Card>
-
-      <Card className="mb-4">
-        <div className="flex gap-1.5 overflow-x-auto overflow-y-hidden pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          {filters.map((filter) => (
-            <button
-              key={filter.value}
-              type="button"
-              onClick={() => {
-                setStatus(filter.value);
-                setPage(1);
-              }}
-              className={
-                status === filter.value
-                  ? "shrink-0 whitespace-nowrap rounded-xl border border-brand/40 bg-brand/15 px-3 py-2 text-xs font-medium text-white"
-                  : "shrink-0 whitespace-nowrap rounded-xl border border-white/10 px-3 py-2 text-xs text-white/55 transition hover:border-white/20 hover:text-white"
-              }
-            >
-              {filter.label}
-            </button>
-          ))}
-        </div>
-      </Card>
+      <div className="mb-5">
+        <FilterTabs
+          value={tab}
+          onChange={setTab}
+          options={[
+            { value: "pending", label: "Pending", count: pendingItems.length },
+            { value: "success", label: "Success", count: successItems.length },
+          ]}
+        />
+      </div>
 
       {loading ? (
-        <Card className="flex h-56 items-center justify-center">
+        <div className="flex min-h-[30dvh] items-center justify-center">
           <Spinner />
-        </Card>
-      ) : items.length === 0 ? (
+        </div>
+      ) : visible.length === 0 ? (
         <EmptyState
-          icon={<Landmark className="h-6 w-6" aria-hidden="true" />}
-          title="Tidak ada penarikan pada filter ini"
-          description="Permintaan penarikan pengguna akan muncul di sini setelah diajukan."
+          icon={<Banknote className="h-5 w-5" aria-hidden="true" />}
+          title={
+            tab === "pending"
+              ? "Tidak ada penarikan Pending"
+              : "Belum ada penarikan Success"
+          }
+          description={
+            tab === "pending"
+              ? "Semua pengajuan penarikan pengguna sudah diproses."
+              : "Riwayat pencairan yang sudah dikonfirmasi akan tampil di sini."
+          }
         />
       ) : (
-        <>
-          <div className="overflow-x-auto overflow-y-hidden rounded-2xl border border-white/8">
-            <table className="w-full min-w-[720px] border-collapse text-left text-sm">
-              <thead className="bg-white/[0.04] text-[11px] uppercase tracking-[0.1em] text-white/45">
-                <tr>
-                  <th scope="col" className="px-4 py-3 font-medium">Pengguna</th>
-                  <th scope="col" className="px-4 py-3 font-medium">Nominal</th>
-                  <th scope="col" className="hidden px-4 py-3 font-medium md:table-cell">Rekening</th>
-                  <th scope="col" className="px-4 py-3 font-medium">Status</th>
-                  <th scope="col" className="px-4 py-3 text-right font-medium">Aksi</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-white/6">
-                {items.map((item) => {
-                  const owner = ownerOf(item.user_id);
-                  return (
-                    <tr key={item.id} className="transition hover:bg-white/[0.04]">
-                      <td className="px-4 py-3">
-                        <p className="text-sm text-white">{owner?.full_name ?? "Pengguna"}</p>
-                        <p className="mt-0.5 truncate text-xs text-white/40">
-                          {owner?.email ?? "—"}
-                        </p>
-                        <p className="mt-0.5 text-[11px] text-white/35 md:hidden">
-                          {formatDateTime(item.created_at)}
-                        </p>
-                      </td>
-                      <td className="px-4 py-3">
-                        <p className="font-medium text-white">{formatRupiah(item.amount)}</p>
-                        <p className="mt-0.5 text-[11px] text-white/35">
-                          {formatDateTime(item.created_at)}
-                        </p>
-                      </td>
-                      <td className="hidden px-4 py-3 text-xs text-white/50 md:table-cell">
-                        {item.bank_name}
-                        <span className="mt-0.5 block text-white/40">{item.account_number}</span>
-                        <span className="mt-0.5 block text-white/40">a.n. {item.account_holder}</span>
-                      </td>
-                      <td className="px-4 py-3">
-                        <Badge tone={statusTone[item.status]}>{statusLabel[item.status]}</Badge>
-                        {item.admin_note ? (
-                          <p className="mt-1 max-w-[180px] text-[11px] text-white/40">
-                            {item.admin_note}
-                          </p>
-                        ) : null}
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        {item.status === "pending" || item.status === "processing" ? (
-                          <Button size="sm" onClick={() => openProcess(item)}>
-                            Proses
-                          </Button>
-                        ) : (
-                          <span className="text-[11px] text-white/30">Selesai</span>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+        <div className="space-y-3">
+          {visible.map((item) => (
+            <Card key={item.id} className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-base font-semibold text-white">
+                    {formatRupiah(item.amount)}
+                  </span>
+                  <Badge tone={tab === "pending" ? "pending" : "approved"}>
+                    {tab === "pending" ? "Pending" : "Success"}
+                  </Badge>
+                </div>
+                <p className="text-xs text-white/75">
+                  {item.bank_name} · <span className="font-mono">{item.account_number}</span> a.n.{" "}
+                  <span className="font-medium text-white">{item.account_holder}</span>
+                </p>
+                <p className="text-[11px] text-white/45">
+                  Pengguna: {item.user_email} · Diajukan {formatDate(item.created_at)}
+                </p>
+              </div>
 
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-xs text-white/45">
-            <p>{total} penarikan</p>
-            <div className="flex items-center gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={page <= 1}
-                onClick={() => setPage((value) => Math.max(1, value - 1))}
-                icon={<ChevronLeft className="h-4 w-4" aria-hidden="true" />}
-              >
-                Sebelumnya
-              </Button>
-              <span className="text-white/55">
-                {page} / {totalPages}
-              </span>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={page >= totalPages}
-                onClick={() => setPage((value) => Math.min(totalPages, value + 1))}
-              >
-                Berikutnya
-                <ChevronRight className="h-4 w-4" aria-hidden="true" />
-              </Button>
-            </div>
-          </div>
-        </>
+              {tab === "pending" ? (
+                <Button
+                  type="button"
+                  loading={busyId === item.id}
+                  onClick={() => void markSuccess(item)}
+                  icon={<CheckCircle2 className="h-4 w-4" aria-hidden="true" />}
+                  className="w-full sm:w-auto"
+                >
+                  Konfirmasi Success
+                </Button>
+              ) : (
+                <div className="inline-flex items-center gap-1.5 text-xs text-emerald-400">
+                  <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                  Terbayar
+                </div>
+              )}
+            </Card>
+          ))}
+        </div>
       )}
-
-      <Dialog open={!!target} onOpenChange={(open) => !open && setTarget(null)}>
-        <DialogContent className="border-white/10 bg-ink-900 text-white sm:max-w-lg">
-          <DialogHeader>
-            <DialogTitle>Proses penarikan</DialogTitle>
-            <DialogDescription className="text-white/55">
-              {target ? `${formatRupiah(target.amount)} ke ${target.bank_name} ${target.account_number} a.n. ${target.account_holder}` : ""}
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-3">
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setDecision("paid")}
-                className={
-                  decision === "paid"
-                    ? "flex items-center justify-center gap-2 rounded-xl border border-emerald-400/40 bg-emerald-400/10 px-3 py-2.5 text-sm text-emerald-300"
-                    : "flex items-center justify-center gap-2 rounded-xl border border-white/10 px-3 py-2.5 text-sm text-white/55"
-                }
-              >
-                <Check className="h-4 w-4" aria-hidden="true" />
-                Sudah dibayar
-              </button>
-              <button
-                type="button"
-                onClick={() => setDecision("rejected")}
-                className={
-                  decision === "rejected"
-                    ? "flex items-center justify-center gap-2 rounded-xl border border-brand/40 bg-brand/10 px-3 py-2.5 text-sm text-brand-soft"
-                    : "flex items-center justify-center gap-2 rounded-xl border border-white/10 px-3 py-2.5 text-sm text-white/55"
-                }
-              >
-                <X className="h-4 w-4" aria-hidden="true" />
-                Tolak
-              </button>
-            </div>
-            <Field
-              label="Catatan"
-              htmlFor="withdrawal-note"
-              hint="Terlihat pengguna. Penolakan mengembalikan saldo otomatis."
-            >
-              <textarea
-                id="withdrawal-note"
-                rows={3}
-                value={note}
-                onChange={(event) => setNote(event.target.value)}
-                placeholder={decision === "paid" ? "Contoh: transfer bank selesai." : "Contoh: nomor rekening tidak valid."}
-                aria-label="Catatan pemrosesan penarikan"
-                className={`${fieldClass} resize-none`}
-              />
-            </Field>
-            {error ? (
-              <p role="alert" className="rounded-xl border border-brand/30 bg-brand/10 px-3 py-2 text-xs text-brand-soft">
-                {error}
-              </p>
-            ) : null}
-          </div>
-          <DialogFooter className="gap-2">
-            <Button variant="ghost" onClick={() => setTarget(null)}>
-              Batal
-            </Button>
-            <Button loading={working} onClick={() => void submitProcess()}>
-              Simpan keputusan
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </>
   );
 }
