@@ -111,7 +111,6 @@ export default function AdminDeposits() {
     setDecision(nextDecision);
     setAdminNote(DEFAULT_NOTE_BY_DECISION[nextDecision]);
   };
-
   const openReview = (
     deposit: GmailDeposit,
     preset?: "reviewing" | "approved" | "rejected",
@@ -179,6 +178,7 @@ export default function AdminDeposits() {
         title="Konfirmasi setoran"
         description="Antrean akun Gmail yang dikirim pengguna. Catatan otomatis terisi GOOD saat disetujui dan CAPCHA/VERIF saat ditolak."
       />
+
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2.5 text-xs text-white/50">
         <span>
           Tarif berlaku: <span className="font-semibold text-white">{formatRupiah(rate)}</span> per akun
@@ -231,162 +231,6 @@ export default function AdminDeposits() {
           </div>
         </div>
       </Card>
-
-      {loading ? (
-        <Card className="flex h-56 items-center justify-center">
-          <Spinner />
-        </Card>
-      ) : items.length === 0 ? (
-        <EmptyState
-          icon={<FileStack className="h-6 w-6" aria-hidden="true" />}
-          title="Tidak ada setoran pada filter ini"
-          description="Antrean untuk status yang dipilih sudah kosong atau belum ada pengajuan."
-        />
-      ) : (
-        <>
-          <div className="space-y-3 md:hidden">
-            {items.map((deposit) => (
-              <div key={deposit.id} className="rounded-2xl border border-white/10 bg-white/[0.03] p-3.5">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="break-all text-sm font-medium text-white">
-                      {deposit.account_email}
-                    </p>
-                    <p className="mt-0.5 text-xs text-white/40">
-                      {deposit.account_name ?? "Tanpa nama tampilan"}
-                    </p>
-                  </div>
-                  <Badge tone={STATUS_TONE[deposit.status]}>
-                    {DEPOSIT_STATUS_LABEL[deposit.status]}
-                  </Badge>
-                </div>
-                <p className="mt-2 text-[11px] text-white/40">
-                  Pemilik: {ownerOf(deposit.user_id)?.email ?? "—"} · {formatDateTime(deposit.created_at)}
-                </p>
-                <div className="mt-3 grid grid-cols-2 gap-2">
-                  {deposit.status === "pending" || deposit.status === "reviewing" ? (
-                    <>
-                      <Button
-                        size="sm"
-                        icon={<Check className="h-4 w-4" aria-hidden="true" />}
-                        onClick={() => openReview(deposit, "approved")}
-                      >
-                        Setujui
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="danger"
-                        icon={<X className="h-4 w-4" aria-hidden="true" />}
-                        onClick={() => openReview(deposit, "rejected")}
-                      >
-                        Tolak
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="col-span-2"
-                        onClick={() => openReview(deposit, "reviewing")}
-                      >
-                        Sedang dicek
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="col-span-2"
-                        onClick={() => openReview(deposit)}
-                      >
-                        Lihat rincian akun
-                      </Button>
-                    </>
-                  ) : (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="col-span-2"
-                      onClick={() => openReview(deposit)}
-                    >
-                      Detail
-                    </Button>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-
-          <div className="hidden overflow-x-auto overflow-y-hidden rounded-2xl border border-white/8 md:block">
-            <table className="w-full min-w-[640px] border-collapse text-left text-sm">
-              <thead className="bg-white/[0.04] text-[11px] uppercase tracking-[0.1em] text-white/45">
-                <tr>
-                  <th scope="col" className="px-4 py-3 font-medium">Akun</th>
-                  <th scope="col" className="hidden px-4 py-3 font-medium lg:table-cell">Pemilik</th>
-                  <th scope="col" className="hidden px-4 py-3 font-medium md:table-cell">Dikirim</th>
-                  <th scope="col" className="px-4 py-3 font-medium">Status</th>
-                  <th scope="col" className="px-4 py-3 text-right font-medium">Aksi</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-white/6">
-                {items.map((deposit) => (
-                  <tr key={deposit.id} className="transition hover:bg-white/[0.04]">
-                    <td className="px-4 py-3">
-                      <p className="font-medium text-white">{deposit.account_email}</p>
-                      <p className="mt-0.5 text-xs text-white/40">
-                        {deposit.account_name ?? "Tanpa nama tampilan"}
-                      </p>
-                      <p className="mt-0.5 text-[11px] text-white/35 md:hidden">
-                        {formatDateTime(deposit.created_at)}
-                      </p>
-                    </td>
-                    <td className="hidden px-4 py-3 text-xs text-white/50 lg:table-cell">
-                      {ownerOf(deposit.user_id)?.email ?? "—"}
-                    </td>
-                    <td className="hidden px-4 py-3 text-xs text-white/50 md:table-cell">
-                      {formatDateTime(deposit.created_at)}
-                    </td>
-                    <td className="px-4 py-3">
-                      <Badge tone={STATUS_TONE[deposit.status]}>
-                        {DEPOSIT_STATUS_LABEL[deposit.status]}
-                      </Badge>
-                    </td>
-                    <td className="px-4 py-3">
-                      {deposit.status === "pending" || deposit.status === "reviewing" ? (
-                        <div className="flex justify-end gap-2">
-                          <Button
-                            size="sm"
-                            icon={<Check className="h-4 w-4" aria-hidden="true" />}
-                            onClick={() => openReview(deposit, "approved")}
-                          >
-                            Setujui
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="danger"
-                            icon={<X className="h-4 w-4" aria-hidden="true" />}
-                            onClick={() => openReview(deposit, "rejected")}
-                          >
-                            Tolak
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => openReview(deposit, "reviewing")}
-                          >
-                            Dicek
-                          </Button>
-                        </div>
-                      ) : (
-                        <div className="flex justify-end">
-                          <Button size="sm" variant="outline" onClick={() => openReview(deposit)}>
-                            Detail
-                          </Button>
-                        </div>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-xs text-white/45">
             <p>{total} setoran</p>
             <div className="flex items-center gap-2">
@@ -402,7 +246,6 @@ export default function AdminDeposits() {
               <span className="text-white/55">
                 {page} / {totalPages}
               </span>
-              <Button
               <Button
                 variant="outline"
                 size="sm"
@@ -516,7 +359,7 @@ export default function AdminDeposits() {
                   <Field
                     label="Catatan peninjauan"
                     htmlFor="review-note"
-                    hint="Wajib diisi. Terlihat langsung oleh pengguna."
+                    hint="Otomatis terisi GOOD (Disetujui) atau CAPCHA/VERIF (Ditolak). Dapat diedit jika perlu."
                   >
                     <textarea
                       id="review-note"
@@ -528,7 +371,10 @@ export default function AdminDeposits() {
                     />
                   </Field>
                   {formError ? (
-                    <p role="alert" className="rounded-xl border border-brand/30 bg-brand/10 px-3 py-2 text-xs text-brand-soft">
+                    <p
+                      role="alert"
+                      className="rounded-xl border border-brand/30 bg-brand/10 px-3 py-2 text-xs text-brand-soft"
+                    >
                       {formError}
                     </p>
                   ) : null}
