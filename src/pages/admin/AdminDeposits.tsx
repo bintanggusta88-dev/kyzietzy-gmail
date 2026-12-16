@@ -41,6 +41,12 @@ const filters: { value: DepositStatus | "all"; label: string }[] = [
   { value: "all", label: "Semua" },
 ];
 
+const DEFAULT_NOTE_BY_DECISION: Record<"reviewing" | "approved" | "rejected", string> = {
+  approved: "GOOD",
+  rejected: "CAPCHA/VERIF",
+  reviewing: "Akun sedang kami cek, mohon tunggu hasilnya.",
+};
+
 export default function AdminDeposits() {
   const [status, setStatus] = useState<DepositStatus | "all">("pending");
   const [searchInput, setSearchInput] = useState("");
@@ -53,10 +59,10 @@ export default function AdminDeposits() {
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<GmailDeposit | null>(null);
   const [decision, setDecision] = useState<"reviewing" | "approved" | "rejected">("approved");
-  const [adminNote, setAdminNote] = useState("");
+  const [adminNote, setAdminNote] = useState("GOOD");
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
-  const [rate, setRate] = useState(5700);
+  const [rate, setRate] = useState(5200);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -101,36 +107,37 @@ export default function AdminDeposits() {
 
   const ownerOf = (userId: string) => members.find((member) => member.id === userId);
 
+  const selectDecision = (nextDecision: "reviewing" | "approved" | "rejected") => {
+    setDecision(nextDecision);
+    setAdminNote(DEFAULT_NOTE_BY_DECISION[nextDecision]);
+  };
+
   const openReview = (
     deposit: GmailDeposit,
     preset?: "reviewing" | "approved" | "rejected",
   ) => {
-    setSelected(deposit);
-    setDecision(
+    const nextDecision =
       preset ??
-        (deposit.status === "approved"
-          ? "approved"
-          : deposit.status === "reviewing"
-            ? "reviewing"
-            : "rejected"),
-    );
-    setAdminNote(
-      deposit.admin_note ??
-        (preset === "reviewing" ? "Akun sedang kami cek, mohon tunggu hasilnya." : ""),
-    );
+      (deposit.status === "approved"
+        ? "approved"
+        : deposit.status === "reviewing"
+          ? "reviewing"
+          : deposit.status === "rejected"
+            ? "rejected"
+            : "approved");
+    setSelected(deposit);
+    setDecision(nextDecision);
+    setAdminNote(deposit.admin_note?.trim() || DEFAULT_NOTE_BY_DECISION[nextDecision]);
     setFormError(null);
   };
 
   const submitReview = async () => {
     if (!selected) return;
-    if (!(adminNote.trim().length >= 4)) {
-      setFormError("Tuliskan catatan peninjauan minimal 4 karakter agar pengguna memahami alasannya.");
-      return;
-    }
+    const finalNote = adminNote.trim() || DEFAULT_NOTE_BY_DECISION[decision];
     setSaving(true);
     setFormError(null);
     try {
-      const result = await reviewDeposit(selected.id, decision, adminNote.trim());
+      const result = await reviewDeposit(selected.id, decision, finalNote);
       await createActivity({
         type: "review",
         title:
@@ -139,18 +146,15 @@ export default function AdminDeposits() {
             : decision === "reviewing"
               ? "Setoran sedang dicek"
               : "Setoran ditolak",
-        description: `Setoran akun ${selected.account_email}: ${adminNote.trim()}`,
-        status: decision,
-        entity_type: "deposit",
-        entity_id: selected.id,
-        user_id: selected.user_id,
+        description: `Setoran akun ${selected.account_email}: ${finalNote}`,
+        userId: selected.user_id,
       });
       toast.success(
         decision === "approved"
-          ? `Setoran disetujui, saldo pengguna bertambah ${formatRupiah(result.payout)}`
+          ? `Setoran disetujui (${finalNote}), saldo pengguna bertambah ${formatRupiah(result.payout)}`
           : decision === "reviewing"
             ? "Status dikirim ke pengguna: sedang dicek"
-            : "Setoran ditolak, pengguna melihat catatan Anda",
+            : `Setoran ditolak (${finalNote})`,
       );
       setSelected(null);
       await load();
@@ -162,6 +166,7 @@ export default function AdminDeposits() {
       setSaving(false);
     }
   };
+
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
   return (
@@ -172,9 +177,8 @@ export default function AdminDeposits() {
       />
       <PageHeader
         title="Konfirmasi setoran"
-        description="Antrean akun Gmail yang dikirim pengguna. Tandai sedang dicek, lalu setujui atau tolak; setiap keputusan wajib disertai catatan yang langsung terlihat pengguna."
+        description="Antrean akun Gmail yang dikirim pengguna. Catatan otomatis terisi GOOD saat disetujui dan CAPCHA/VERIF saat ditolak."
       />
-
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2.5 text-xs text-white/50">
         <span>
           Tarif berlaku: <span className="font-semibold text-white">{formatRupiah(rate)}</span> per akun
@@ -256,8 +260,8 @@ export default function AdminDeposits() {
                     {DEPOSIT_STATUS_LABEL[deposit.status]}
                   </Badge>
                 </div>
-                <p className="mt-1.5 text-[11px] text-white/40">
-                  {formatDateTime(deposit.created_at)} · {ownerOf(deposit.user_id)?.email ?? "—"}
+                <p className="mt-2 text-[11px] text-white/40">
+                  Pemilik: {ownerOf(deposit.user_id)?.email ?? "—"} · {formatDateTime(deposit.created_at)}
                 </p>
                 <div className="mt-3 grid grid-cols-2 gap-2">
                   {deposit.status === "pending" || deposit.status === "reviewing" ? (
@@ -308,6 +312,7 @@ export default function AdminDeposits() {
               </div>
             ))}
           </div>
+
           <div className="hidden overflow-x-auto overflow-y-hidden rounded-2xl border border-white/8 md:block">
             <table className="w-full min-w-[640px] border-collapse text-left text-sm">
               <thead className="bg-white/[0.04] text-[11px] uppercase tracking-[0.1em] text-white/45">
@@ -344,24 +349,28 @@ export default function AdminDeposits() {
                     </td>
                     <td className="px-4 py-3">
                       {deposit.status === "pending" || deposit.status === "reviewing" ? (
-                        <div className="flex flex-wrap justify-end gap-1.5">
-                          <Button size="sm" onClick={() => openReview(deposit, "approved")}>
+                        <div className="flex justify-end gap-2">
+                          <Button
+                            size="sm"
+                            icon={<Check className="h-4 w-4" aria-hidden="true" />}
+                            onClick={() => openReview(deposit, "approved")}
+                          >
                             Setujui
                           </Button>
-                          <Button size="sm" variant="danger" onClick={() => openReview(deposit, "rejected")}>
+                          <Button
+                            size="sm"
+                            variant="danger"
+                            icon={<X className="h-4 w-4" aria-hidden="true" />}
+                            onClick={() => openReview(deposit, "rejected")}
+                          >
                             Tolak
                           </Button>
-                          {deposit.status === "pending" ? (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() => openReview(deposit, "reviewing")}
-                            >
-                              Sedang dicek
-                            </Button>
-                          ) : null}
-                          <Button size="sm" variant="ghost" onClick={() => openReview(deposit)}>
-                            Rincian
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => openReview(deposit, "reviewing")}
+                          >
+                            Dicek
                           </Button>
                         </div>
                       ) : (
@@ -394,6 +403,7 @@ export default function AdminDeposits() {
                 {page} / {totalPages}
               </span>
               <Button
+              <Button
                 variant="outline"
                 size="sm"
                 disabled={page >= totalPages}
@@ -406,6 +416,7 @@ export default function AdminDeposits() {
           </div>
         </>
       )}
+
       <Dialog open={!!selected} onOpenChange={(open) => !open && setSelected(null)}>
         <DialogContent className="border-white/10 bg-ink-900 text-white sm:max-w-lg">
           <DialogHeader>
@@ -444,11 +455,7 @@ export default function AdminDeposits() {
                   <p className="mt-3 rounded-lg border border-white/8 bg-ink-950/60 px-3 py-2 text-xs leading-relaxed text-white/60">
                     {selected.note}
                   </p>
-                ) : (
-                  <p className="mt-3 text-[11px] text-white/35">
-                    Pengguna tidak menuliskan catatan tambahan.
-                  </p>
-                )}
+                ) : null}
                 {selected.screenshot_url ? (
                   <a
                     href={selected.screenshot_url}
@@ -471,7 +478,7 @@ export default function AdminDeposits() {
                   <div className="grid grid-cols-3 gap-2">
                     <button
                       type="button"
-                      onClick={() => setDecision("approved")}
+                      onClick={() => selectDecision("approved")}
                       className={
                         decision === "approved"
                           ? "flex items-center justify-center gap-2 rounded-xl border border-emerald-400/40 bg-emerald-400/10 px-3 py-2.5 text-sm text-emerald-300"
@@ -483,12 +490,7 @@ export default function AdminDeposits() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => {
-                        setDecision("reviewing");
-                        if (!adminNote.trim()) {
-                          setAdminNote("Akun sedang kami cek, mohon tunggu hasilnya.");
-                        }
-                      }}
+                      onClick={() => selectDecision("reviewing")}
                       className={
                         decision === "reviewing"
                           ? "flex items-center justify-center gap-1.5 rounded-xl border border-sky-400/40 bg-sky-400/10 px-2 py-2.5 text-xs text-sky-300"
@@ -500,7 +502,7 @@ export default function AdminDeposits() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => setDecision("rejected")}
+                      onClick={() => selectDecision("rejected")}
                       className={
                         decision === "rejected"
                           ? "flex items-center justify-center gap-2 rounded-xl border border-brand/40 bg-brand/10 px-3 py-2.5 text-sm text-brand-soft"
@@ -521,13 +523,6 @@ export default function AdminDeposits() {
                       rows={3}
                       value={adminNote}
                       onChange={(event) => setAdminNote(event.target.value)}
-                      placeholder={
-                        decision === "approved"
-                          ? "Contoh: akun terverifikasi dan aktif."
-                          : decision === "reviewing"
-                            ? "Contoh: akun sedang kami cek, mohon tunggu hasilnya."
-                            : "Contoh: akun tidak dapat diakses atau data belum sesuai."
-                      }
                       aria-label="Catatan peninjauan"
                       className={`${fieldClass} resize-none`}
                     />
@@ -538,24 +533,20 @@ export default function AdminDeposits() {
                     </p>
                   ) : null}
                   <DialogFooter className="gap-2">
-                    <Button variant="ghost" onClick={() => setSelected(null)}>
+                    <Button type="button" variant="ghost" onClick={() => setSelected(null)}>
                       Batal
                     </Button>
-                    <Button loading={saving} onClick={() => void submitReview()}>
+                    <Button type="button" loading={saving} onClick={() => void submitReview()}>
                       Simpan keputusan
                     </Button>
                   </DialogFooter>
                 </div>
               ) : (
-                <div className="rounded-xl border border-white/10 bg-white/[0.02] p-3.5 text-xs">
-                  <p className="text-white/40">Catatan admin</p>
-                  <p className="mt-1 text-white/75">{selected.admin_note ?? "—"}</p>
-                  {selected.reviewed_at ? (
-                    <p className="mt-2 text-[11px] text-white/35">
-                      Ditinjau pada {formatDateTime(selected.reviewed_at)}
-                    </p>
-                  ) : null}
-                </div>
+                <DialogFooter>
+                  <Button type="button" variant="outline" onClick={() => setSelected(null)}>
+                    Tutup
+                  </Button>
+                </DialogFooter>
               )}
             </div>
           ) : null}
@@ -564,4 +555,3 @@ export default function AdminDeposits() {
     </>
   );
 }
-
