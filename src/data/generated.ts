@@ -1,10 +1,10 @@
 import { supabase } from "@/lib/supabase";
 
-export type GeneratedStatus = "available" | "deposited";
+export type GeneratedStatus = "available" | "claimed" | "deposited";
 
 export interface GeneratedAccount {
   id: string;
-  user_id: string;
+  user_id: string | null;
   email: string;
   status: GeneratedStatus;
   created_by: string | null;
@@ -21,12 +21,6 @@ function fail(error: unknown): never {
   throw new Error(String(error));
 }
 
-export function generateGmailAddress(prefix = "kyzie"): string {
-  const letters = Math.random().toString(36).replace(/[^a-z]/g, "").slice(0, 4);
-  const digits = String(Math.floor(100 + Math.random() * 900));
-  return `${prefix}${letters}${digits}@gmail.com`.toLowerCase();
-}
-
 export async function listGeneratedAccounts(filters: {
   userId?: string;
   status?: GeneratedStatus | "all";
@@ -38,28 +32,46 @@ export async function listGeneratedAccounts(filters: {
     .or("is_deleted.eq.false,is_deleted.is.null")
     .order("created_at", { ascending: false });
 
-  if (filters.status && filters.status !== "all") {
-    query = query.eq("status", filters.status);
-  }
-  if (typeof filters.limit === "number") {
-    query = query.limit(filters.limit);
-  }
+  if (filters.userId) query = query.eq("user_id", filters.userId);
+  if (filters.status && filters.status !== "all") query = query.eq("status", filters.status);
+  if (typeof filters.limit === "number") query = query.limit(filters.limit);
 
   const { data, error } = await query;
   if (error) fail(error);
   return (data ?? []) as GeneratedAccount[];
 }
 
+export async function countAvailableGeneratedPool(): Promise<number> {
+  const { count, error } = await supabase
+    .from("generated_accounts")
+    .select("id", { count: "exact", head: true })
+    .eq("status", "available")
+    .is("user_id", null)
+    .or("is_deleted.eq.false,is_deleted.is.null");
+  if (error) return 0;
+  return count ?? 0;
+}
+
+export async function claimGeneratedAccount(): Promise<GeneratedAccount> {
+  const { data, error } = await supabase.rpc("claim_generated_account");
+  if (error) fail(error);
+  return data as GeneratedAccount;
+}
+
 export async function createGeneratedAccount(input: {
   email: string;
-  userId: string;
+  userId?: string;
 }): Promise<GeneratedAccount> {
+  const cleanEmail = input.email.trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    throw new Error("Format alamat Gmail tidak valid.");
+  }
   const { data: authData } = await supabase.auth.getUser();
   const { data, error } = await supabase
     .from("generated_accounts")
     .insert({
-      email: input.email.trim().toLowerCase(),
-      user_id: input.userId || authData.user?.id || "",
+      email: cleanEmail,
+      user_id: null,
       status: "available",
       is_deleted: false,
       created_by: authData.user?.id ?? null,
