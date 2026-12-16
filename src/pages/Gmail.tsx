@@ -1,6 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { ChevronLeft, ChevronRight, Inbox, Lock, Plus, Search } from "lucide-react";
+import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  Inbox,
+  Lock,
+  MailPlus,
+  Search,
+} from "lucide-react";
 import { toast } from "sonner";
 import { PageMeta } from "@/components/common/PageMeta";
 import { useAuth } from "@/components/generated/AuthProvider";
@@ -27,7 +36,12 @@ import {
   type DepositStatus,
   type GmailDeposit,
 } from "@/data/deposits";
-import { listGeneratedAccounts, type GeneratedAccount } from "@/data/generated";
+import {
+  claimGeneratedAccount,
+  countAvailableGeneratedPool,
+  listGeneratedAccounts,
+  type GeneratedAccount,
+} from "@/data/generated";
 import { DEFAULT_CLOSED_MESSAGE, getPlatformSettings } from "@/data/balance";
 import { createActivity } from "@/data/activities";
 import { DEPOSIT_STATUS_LABEL, STATUS_TONE } from "@/lib/labels";
@@ -52,8 +66,13 @@ export default function Gmail() {
   const [items, setItems] = useState<GmailDeposit[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [generated, setGenerated] = useState<GeneratedAccount[]>([]);
+
+  const [myClaimed, setMyClaimed] = useState<GeneratedAccount[]>([]);
+  const [poolCount, setPoolCount] = useState(0);
   const [generatedLoading, setGeneratedLoading] = useState(true);
+  const [claiming, setClaiming] = useState(false);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
   const [selected, setSelected] = useState<GeneratedAccount | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [depositOpen, setDepositOpen] = useState(true);
@@ -93,17 +112,19 @@ export default function Gmail() {
     if (!profile) return;
     setGeneratedLoading(true);
     try {
-      const [list, settings] = await Promise.all([
-        listGeneratedAccounts({ status: "available" }),
+      const [claimedList, availablePool, settings] = await Promise.all([
+        listGeneratedAccounts({ userId: profile.id, status: "claimed" }),
+        countAvailableGeneratedPool(),
         getPlatformSettings().catch(() => null),
       ]);
-      setGenerated(list);
+      setMyClaimed(claimedList);
+      setPoolCount(availablePool);
       if (settings) {
         setDepositOpen(settings.deposit_open);
         setClosedMessage(settings.deposit_closed_message || DEFAULT_CLOSED_MESSAGE);
       }
     } catch {
-      setGenerated([]);
+      setMyClaimed([]);
     } finally {
       setGeneratedLoading(false);
     }
@@ -116,6 +137,34 @@ export default function Gmail() {
   useEffect(() => {
     void loadGenerated();
   }, [loadGenerated]);
+
+  const handleClaimTask = async () => {
+    if (!depositOpen) {
+      toast.error("Setoran sedang ditutup sementara.");
+      return;
+    }
+    setClaiming(true);
+    try {
+      const claimed = await claimGeneratedAccount();
+      toast.success(`Tugas Gmail ${claimed.email} berhasil diambil khusus untuk Anda!`);
+      await loadGenerated();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Gagal mengambil tugas Gmail.");
+    } finally {
+      setClaiming(false);
+    }
+  };
+
+  const handleCopyEmail = async (account: GeneratedAccount) => {
+    try {
+      await navigator.clipboard.writeText(account.email);
+      setCopiedId(account.id);
+      toast.success("Alamat Gmail disalin!");
+      setTimeout(() => setCopiedId(null), 2000);
+    } catch {
+      toast.info(account.email);
+    }
+  };
 
   const submit = async () => {
     if (!selected) return;
@@ -158,7 +207,7 @@ export default function Gmail() {
     <>
       <PageMeta
         title="Setoran Gmail, KYZIETZY GMAIL"
-        description="Setorkan alamat Gmail yang diberikan admin, pantau status peninjauan, dan lihat catatan admin pada setiap setoran."
+        description="Ambil tugas Generated Gmail eksklusif, setorkan akun Gmail, dan pantau status peninjauan."
       />
       <PageHeader title="Setoran Gmail" />
 
@@ -193,13 +242,30 @@ export default function Gmail() {
       ) : null}
 
       <Card className="mb-4">
-        <div className="flex items-center gap-2">
-          <Plus className="h-4 w-4 text-brand" aria-hidden="true" />
-          <h2 className="text-sm font-semibold text-white">Generated email</h2>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <div className="flex items-center gap-2">
+              <MailPlus className="h-4 w-4 text-brand" aria-hidden="true" />
+              <h2 className="text-sm font-semibold text-white">Generated email (Tugas Eksklusif)</h2>
+            </div>
+            <p className="mt-1 text-xs text-white/50">
+              Ambil tugas Gmail agar terkunci khusus untuk akun Anda dan tidak muncul di pengguna lain.
+            </p>
+          </div>
+          {depositOpen ? (
+            <Button
+              type="button"
+              size="sm"
+              loading={claiming}
+              disabled={poolCount === 0}
+              onClick={() => void handleClaimTask()}
+              icon={<MailPlus className="h-4 w-4" aria-hidden="true" />}
+              className="w-full shrink-0 sm:w-auto"
+            >
+              {poolCount > 0 ? `Ambil tugas Gmail (${poolCount})` : "Stok tugas habis"}
+            </Button>
+          ) : null}
         </div>
-        <p className="mt-1 text-xs text-white/45">
-          Alamat ini ditentukan admin untuk akun Anda. Setiap email hanya bisa disetor satu kali.
-        </p>
 
         {!depositOpen ? (
           <p className="mt-3 rounded-xl border border-dashed border-brand/30 bg-brand/[0.05] px-3 py-5 text-center text-xs text-white/75">
@@ -209,24 +275,43 @@ export default function Gmail() {
           <div className="flex h-24 items-center justify-center">
             <Spinner />
           </div>
-        ) : generated.length === 0 ? (
-          <p className="mt-3 rounded-xl border border-dashed border-white/10 px-3 py-6 text-center text-xs text-white/40">
-            Belum ada email dari admin. Hubungi admin untuk mendapatkan Generated Gmail.
+        ) : myClaimed.length === 0 ? (
+          <p className="mt-3 rounded-xl border border-dashed border-white/10 px-3 py-6 text-center text-xs text-white/45">
+            {poolCount > 0
+              ? `Tersedia ${poolCount} tugas Gmail. Tekan tombol "Ambil tugas Gmail" di atas untuk mengklaim email khusus Anda.`
+              : "Belum ada stok tugas Gmail dari admin. Silakan tunggu admin menambahkan tugas."}
           </p>
         ) : (
-          <div className="mt-3 grid gap-2 sm:grid-cols-2">
-            {generated.map((account) => (
+          <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
+            {myClaimed.map((account) => (
               <div
                 key={account.id}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-400/30 bg-emerald-400/[0.05] px-3 py-2.5"
               >
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium text-white">{account.email}</p>
-                  <p className="mt-0.5 text-[11px] text-white/35">Belum disetor</p>
+                  <p className="mt-0.5 text-[11px] text-emerald-300">
+                    Terkunci khusus akun Anda · Belum disetor
+                  </p>
                 </div>
-                <Button size="sm" onClick={() => setSelected(account)}>
-                  Setorkan
-                </Button>
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => void handleCopyEmail(account)}
+                    aria-label="Salin email"
+                  >
+                    {copiedId === account.id ? (
+                      <Check className="h-3.5 w-3.5 text-emerald-300" aria-hidden="true" />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                  </Button>
+                  <Button size="sm" onClick={() => setSelected(account)}>
+                    Setorkan
+                  </Button>
+                </div>
               </div>
             ))}
           </div>
@@ -282,7 +367,7 @@ export default function Gmail() {
           description={
             search || status !== "all"
               ? "Ubah kata kunci atau filter status untuk menemukan setoran lain."
-              : "Setorkan salah satu Generated email dari admin untuk mulai."
+              : "Ambil tugas Gmail di atas lalu setorkan untuk mulai mengumpulkan saldo."
           }
         />
       ) : (
@@ -395,9 +480,6 @@ export default function Gmail() {
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="gap-2">
-            <Button type="button" variant="ghost" onClick={() => setSelected(null)}>
-              Batal
-            </Button>
             <Button type="button" variant="ghost" onClick={() => setSelected(null)}>
               Batal
             </Button>
