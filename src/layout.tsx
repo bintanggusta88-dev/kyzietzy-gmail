@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useRef } from "react";
+import { Suspense, useEffect, useMemo, useRef } from "react";
 import { Outlet } from "react-router-dom";
 import { Toaster } from "sonner";
 import { RouteScrollManager } from "./components/common/RouteScrollManager";
@@ -7,26 +7,49 @@ import { Spinner } from "./components/generated/ui";
 
 export function Layout() {
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+
+  const snowflakes = useMemo(
+    () =>
+      Array.from({ length: 18 }, (_, index) => ({
+        id: index,
+        left: `${(index * 5.6) % 100}%`,
+        size: 3 + (index % 3),
+        duration: 9 + (index % 5) * 1.8,
+        delay: -(index * 0.8),
+        opacity: 0.35 + (index % 4) * 0.12,
+      })),
+    [],
+  );
 
   useEffect(() => {
     const audio = audioRef.current;
+    const video = videoRef.current;
+    if (video) {
+      video.muted = true;
+      void video.play().catch(() => undefined);
+    }
     if (!audio) return;
     audio.volume = 0.75;
 
-    const startAudio = () => {
+    const startMedia = () => {
+      if (video && video.paused) {
+        video.muted = true;
+        void video.play().catch(() => undefined);
+      }
       audio.muted = false;
       void audio.play().catch(() => undefined);
     };
 
-    startAudio();
-    document.addEventListener("touchstart", startAudio, { passive: true });
-    document.addEventListener("pointerdown", startAudio, { passive: true });
-    document.addEventListener("keydown", startAudio, { passive: true });
+    startMedia();
+    document.addEventListener("touchstart", startMedia, { passive: true });
+    document.addEventListener("pointerdown", startMedia, { passive: true });
+    document.addEventListener("keydown", startMedia, { passive: true });
 
     return () => {
-      document.removeEventListener("touchstart", startAudio);
-      document.removeEventListener("pointerdown", startAudio);
-      document.removeEventListener("keydown", startAudio);
+      document.removeEventListener("touchstart", startMedia);
+      document.removeEventListener("pointerdown", startMedia);
+      document.removeEventListener("keydown", startMedia);
     };
   }, []);
 
@@ -34,26 +57,35 @@ export function Layout() {
     <AuthProvider>
       <audio ref={audioRef} src="/music.mp3" autoPlay loop preload="auto" />
 
-      <div className="kx-lightning-bg" aria-hidden="true">
-        <div className="kx-lightning-flash" />
-        <svg className="kx-lightning-bolt kx-bolt-1" viewBox="0 0 120 320" fill="none">
-          <path
-            d="M72 0 L42 115 L78 115 L28 240 L64 240 L18 320"
-            stroke="#ff1e1e"
-            strokeWidth="2.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
+      <div className="kx-video-bg" aria-hidden="true">
+        <video
+          ref={videoRef}
+          src="/bg.mp4"
+          autoPlay
+          loop
+          muted
+          playsInline
+          preload="auto"
+          className="kx-video-media"
+        />
+        <div className="kx-video-overlay" />
+      </div>
+
+      <div className="kx-snow-bg" aria-hidden="true">
+        {snowflakes.map((flake) => (
+          <span
+            key={flake.id}
+            className="kx-snowflake"
+            style={{
+              left: flake.left,
+              width: `${flake.size}px`,
+              height: `${flake.size}px`,
+              opacity: flake.opacity,
+              animationDuration: `${flake.duration}s`,
+              animationDelay: `${flake.delay}s`,
+            }}
           />
-        </svg>
-        <svg className="kx-lightning-bolt kx-bolt-2" viewBox="0 0 120 320" fill="none">
-          <path
-            d="M45 0 L82 105 L48 105 L96 225 L56 225 L102 320"
-            stroke="#ff2a2a"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </svg>
+        ))}
       </div>
 
       <RouteScrollManager />
@@ -74,7 +106,7 @@ export function Layout() {
         toastOptions={{
           style: {
             background: "#111114",
-            border: "1px solid rgba(255,30,30,0.45)",
+            border: "1px solid rgba(255,255,255,0.16)",
             color: "#ffffff",
           },
         }}
