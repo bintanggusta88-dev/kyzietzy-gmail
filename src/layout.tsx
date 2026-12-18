@@ -1,13 +1,16 @@
-import { Suspense, useEffect, useMemo, useRef } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Outlet } from "react-router-dom";
 import { Toaster } from "sonner";
 import { RouteScrollManager } from "./components/common/RouteScrollManager";
 import { AuthProvider } from "./components/generated/AuthProvider";
 import { Spinner } from "./components/generated/ui";
 
+const PLAYLIST = ["/music.mp3", "/music2.mp3", "/music3.mp3"];
+
 export function Layout() {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [trackIndex, setTrackIndex] = useState(0);
 
   const snowflakes = useMemo(
     () =>
@@ -53,9 +56,28 @@ export function Layout() {
     };
   }, []);
 
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    audio.src = PLAYLIST[trackIndex];
+    audio.load();
+    void audio.play().catch(() => undefined);
+  }, [trackIndex]);
+
+  const handleTrackEnded = () => {
+    setTrackIndex((prev) => (prev + 1) % PLAYLIST.length);
+  };
+
   return (
     <AuthProvider>
-      <audio ref={audioRef} src="/music.mp3" autoPlay loop preload="auto" />
+      <audio
+        ref={audioRef}
+        src={PLAYLIST[trackIndex]}
+        autoPlay
+        preload="auto"
+        onEnded={handleTrackEnded}
+        onError={handleTrackEnded}
+      />
 
       <div className="kx-video-bg" aria-hidden="true">
         <video
@@ -86,6 +108,13 @@ export function Layout() {
             }}
           />
         ))}
+      </div>
+
+      <div className="kx-cloud-frame" aria-hidden="true">
+        <div className="kx-cloud-edge kx-cloud-top" />
+        <div className="kx-cloud-edge kx-cloud-bottom" />
+        <div className="kx-cloud-edge kx-cloud-left" />
+        <div className="kx-cloud-edge kx-cloud-right" />
       </div>
 
       <RouteScrollManager />
