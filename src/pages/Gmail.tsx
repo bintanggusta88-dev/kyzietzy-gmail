@@ -167,7 +167,7 @@ export default function Gmail() {
     }
   };
 
-  const submit = async () => {
+    const submit = async () => {
     if (!selected) return;
     if (!depositOpen) {
       toast.error("Setoran sedang ditutup sementara.");
@@ -181,10 +181,10 @@ export default function Gmail() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: selected.email }),
       });
-      const checkData = (await checkRes.json()) as { exists?: boolean };
+      const checkData = (await checkRes.json()) as { exists?: boolean; message?: string };
 
       if (!checkData.exists) {
-        toast.error("Email tidak terdaftar");
+        toast.error(checkData.message || "Crate Terlebih Dahulu baru Stor ke admin");
         setSubmitting(false);
         return;
       }
@@ -198,16 +198,16 @@ export default function Gmail() {
         .from("gmail_deposits")
         .update({
           status: "reviewing",
-          admin_note: "Email terdeteksi aktif, sedang dalam pengecekan.",
+          admin_note: "Akun terdaftar otomatis · Sedang dicek admin.",
         })
         .eq("id", created.id);
 
       await createActivity({
         type: "deposit",
-        title: "Setoran sedang dicek",
-        description: `Akun ${selected.email} terdeteksi sudah dibuat dan otomatis berstatus sedang dicek.`,
+        title: "Sedang dicek admin",
+        description: `Akun ${selected.email} terdeteksi sudah dibuat dan otomatis masuk antrean sedang dicek admin.`,
       });
-      toast.success("Email terdeteksi aktif! Status otomatis: Sedang dicek");
+      toast.success("Akun terdaftar! Otomatis masuk status Sedang dicek admin.");
       setSelected(null);
       setPage(1);
       await Promise.all([loadDeposits(), loadGenerated()]);
@@ -217,6 +217,7 @@ export default function Gmail() {
       setSubmitting(false);
     }
   };
+
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const rangeLabel = useMemo(() => {
