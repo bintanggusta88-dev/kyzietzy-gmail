@@ -88,6 +88,7 @@ export default function Gmail() {
     detail: string;
   } | null>(null);
 
+  // Rumus batas kuota tugas bertahap: 2 -> 5 -> 10 -> 15 -> ... -> max 115
   const currentTaskLimit = useMemo(() => {
     if (completedTasksCount < 2) return 2;
     return Math.min(115, Math.floor(completedTasksCount / 5) * 5 + 5);
@@ -128,6 +129,9 @@ export default function Gmail() {
     if (!profile) return;
     setGeneratedLoading(true);
     try {
+      // Auto-reset tugas yang belum disetor lebih dari 24 jam
+      await supabase.rpc("release_expired_generated_accounts");
+
       const [claimedList, availablePool, settings, totalDoneRes] = await Promise.all([
         listGeneratedAccounts({ userId: profile.id, status: "claimed" }),
         countAvailableGeneratedPool(),
@@ -426,7 +430,7 @@ export default function Gmail() {
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium text-white">{account.email}</p>
                   <p className="mt-0.5 text-[11px] text-emerald-300">
-                    Terkunci khusus akun Anda · Wajib buat email dulu sebelum setor
+                    Terkunci khusus Anda · Setor dalam 24 jam sebelum tugas di-reset otomatis
                   </p>
                 </div>
                 <div className="flex items-center gap-1.5">
@@ -460,7 +464,6 @@ export default function Gmail() {
           </div>
         )}
       </Card>
-
       <Card className="mb-4">
         <div className="flex items-center gap-2">
           <Search className="h-4 w-4 text-brand" aria-hidden="true" />
