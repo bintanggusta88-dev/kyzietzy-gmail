@@ -1,5 +1,16 @@
 import { useCallback, useEffect, useState } from "react";
-import { Banknote, CheckCircle2, Clock, Megaphone, Power, Save, Send } from "lucide-react";
+import {
+  Ban,
+  Banknote,
+  CheckCircle2,
+  Clock,
+  Megaphone,
+  Power,
+  Save,
+  Send,
+  ShieldCheck,
+  UserX,
+} from "lucide-react";
 import { toast } from "sonner";
 import { PageMeta } from "@/components/common/PageMeta";
 import { PageHeader } from "@/components/generated/PageHeader";
@@ -30,7 +41,13 @@ interface WithdrawalItem {
   status: string;
   admin_note: string | null;
   created_at: string;
-  user_email?: string;
+  owner_name?: string;
+}
+
+interface ManagedUser {
+  id: string;
+  full_name: string;
+  account_status: "active" | "suspended";
 }
 
 type TabKey = "pending" | "success";
@@ -38,8 +55,10 @@ type TabKey = "pending" | "success";
 export default function AdminWithdrawals() {
   const [tab, setTab] = useState<TabKey>("pending");
   const [items, setItems] = useState<WithdrawalItem[]>([]);
+  const [users, setUsers] = useState<ManagedUser[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [blockingUserId, setBlockingUserId] = useState<string | null>(null);
 
   const [rateInput, setRateInput] = useState("5200");
   const [minInput, setMinInput] = useState("1200");
@@ -54,15 +73,20 @@ export default function AdminWithdrawals() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [settings, { data, error }] = await Promise.all([
+      const [settings, wdRes, profRes, userSettingsRes] = await Promise.all([
         getPlatformSettings().catch(() => null),
         supabase
           .from("withdrawals")
           .select("*")
           .or("is_deleted.eq.false,is_deleted.is.null")
           .order("created_at", { ascending: false }),
+        supabase
+          .from("profiles")
+          .select("id, full_name, role")
+          .order("created_at", { ascending: false }),
+        supabase.from("user_settings").select("user_id, account_status"),
       ]);
-      if (error) throw error;
+      if (wdRes.error) throw wdRes.error;
 
       if (settings) {
         setRateInput(String(settings.rate_per_account));
@@ -71,24 +95,40 @@ export default function AdminWithdrawals() {
         setDepositOpen(settings.deposit_open);
       }
 
-      const rows = (data ?? []) as WithdrawalItem[];
-      const userIds = Array.from(new Set(rows.map((r) => r.user_id)));
-      const emailMap = new Map<string, string>();
-      if (userIds.length > 0) {
-        const { data: profiles } = await supabase
-          .from("profiles")
-          .select("id, email")
-          .in("id", userIds);
-        for (const p of (profiles ?? []) as { id: string; email: string | null }[]) {
-          if (p.email) emailMap.set(p.id, p.email);
-        }
+      const statusMap = new Map<string, "active" | "suspended">();
+      for (const s of (userSettingsRes.data ?? []) as {
+        user_id: string;
+        account_status?: string | null;
+      }[]) {
+        statusMap.set(s.user_id, s.account_status === "suspended" ? "suspended" : "active");
       }
 
+      const nameMap = new Map<string, string>();
+      const managedList: ManagedUser[] = [];
+      for (const p of (profRes.data ?? []) as {
+        id: string;
+        full_name: string | null;
+        role: string | null;
+      }[]) {
+        const display =
+          p.full_name && p.full_name.trim() ? p.full_name.trim() : "Nama Akun Belum Diatur";
+        nameMap.set(p.id, display);
+        if (p.role !== "admin") {
+          managedList.push({
+            id: p.id,
+            full_name: display,
+            account_status: statusMap.get(p.id) ?? "active",
+          });
+        }
+      }
+      setUsers(managedList);
+
+      const rows = (wdRes.data ?? []) as WithdrawalItem[];
       setItems(
         rows.map((r) => ({
           ...r,
           amount: Number(r.amount ?? 0),
-          user_email: emailMap.get(r.user_id) ?? "Pengguna",
+          owner_name: nameMap.get(r.user_id) ?? "Nama Akun Belum Diatur",
         })),
       );
     } catch (err) {
@@ -148,11 +188,45 @@ export default function AdminWithdrawals() {
       });
       if (error) throw error;
       setAnnBody("");
-      toast.success("Pengumuman harian berhasil dikirim ke seluruh pengguna!");
+      toast.success("Pengumuman harian terkirim (otomatis hilang setelah 24 jam).");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Gagal mengirim pengumuman.");
     } finally {
       setSendingAnn(false);
+    }
+  };
+
+  const toggleBlockUser = async (user: ManagedUser) => {
+    const nextStatus = user.account_status === "suspended" ? "active" : "suspended";
+    setBlockingUserId(user.id);
+    try {
+      const { error } = await supabase
+        .from("user_settings")
+        .upsert({ user_id: user.id, account_status: nextStatus }, { onConflict: "user_id" });
+      if (error) throw error;
+
+      if (nextStatus === "suspended") {
+        await supabase
+          .from("withdrawals")
+          .update({
+            status: "rejected",
+            admin_note: "Ditolak otomatis: Akun diblokir (setor akun Gmail belum dibuat).",
+            processed_at: new Date().toISOString(),
+          })
+          .eq("user_id", user.id)
+          .in("status", ["pending", "processing"]);
+      }
+
+      toast.success(
+        nextStatus === "suspended"
+          ? `Akun ${user.full_name} berhasil di-BAN & penarikan pending ditolak.`
+          : `Ban akun ${user.full_name} telah dibuka (Unban).`,
+      );
+      await load();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Gagal mengubah status ban pengguna.");
+    } finally {
+      setBlockingUserId(null);
     }
   };
 
@@ -180,23 +254,25 @@ export default function AdminWithdrawals() {
   const pendingItems = items.filter((i) => i.status === "pending" || i.status === "processing");
   const successItems = items.filter((i) => i.status === "paid" || i.status === "success");
   const visible = tab === "pending" ? pendingItems : successItems;
-
   return (
     <>
       <PageMeta
         title="Konfirmasi Penarikan, Admin KYZIETZY GMAIL"
-        description="Atur tarif setoran, kirim pengumuman harian, dan konfirmasi penarikan saldo pengguna."
+        description="Atur tarif setoran, kirim pengumuman harian, kelola room ban pengguna, dan konfirmasi penarikan saldo."
       />
 
       <PageHeader
         title="Konfirmasi penarikan"
-        description="Atur tarif akun, kontrol ON/OFF sistem, kirim pengumuman harian, dan konfirmasi pencairan."
+        description="Atur tarif akun, kirim pengumuman harian (24 jam), dan kelola pencairan dana serta room ban pengguna."
       />
 
       <Card className="mb-5 space-y-4">
-        <div className="flex items-center gap-2">
-          <Megaphone className="h-4 w-4 text-brand" aria-hidden="true" />
-          <h2 className="text-sm font-semibold text-white">Buat Pengumuman Harian</h2>
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Megaphone className="h-4 w-4 text-brand" aria-hidden="true" />
+            <h2 className="text-sm font-semibold text-white">Buat Pengumuman Harian</h2>
+          </div>
+          <span className="text-[11px] text-white/45">Otomatis hilang setelah 24 jam</span>
         </div>
         <form
           onSubmit={(event) => {
@@ -322,98 +398,167 @@ export default function AdminWithdrawals() {
           </Button>
         </form>
       </Card>
+      <div className="grid gap-5 lg:grid-cols-[1.45fr_1fr] lg:items-start">
+        <div>
+          <div className="mb-4 flex gap-2">
+            <button
+              type="button"
+              onClick={() => setTab("pending")}
+              className={`inline-flex items-center gap-2 rounded-xl border px-4 py-2 text-xs font-medium transition ${
+                tab === "pending"
+                  ? "border-brand bg-brand/15 text-white"
+                  : "border-white/10 bg-white/[0.03] text-white/60 hover:text-white"
+              }`}
+            >
+              Pending
+              <span className="rounded-full bg-white/10 px-2 py-0.5 text-[11px]">
+                {pendingItems.length}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab("success")}
+              className={`inline-flex items-center gap-2 rounded-xl border px-4 py-2 text-xs font-medium transition ${
+                tab === "success"
+                  ? "border-emerald-500/60 bg-emerald-500/15 text-emerald-300"
+                  : "border-white/10 bg-white/[0.03] text-white/60 hover:text-white"
+              }`}
+            >
+              Success
+              <span className="rounded-full bg-white/10 px-2 py-0.5 text-[11px]">
+                {successItems.length}
+              </span>
+            </button>
+          </div>
 
-      <div className="mb-5 flex gap-2">
-        <button
-          type="button"
-          onClick={() => setTab("pending")}
-          className={`inline-flex items-center gap-2 rounded-xl border px-4 py-2 text-xs font-medium transition ${
-            tab === "pending"
-              ? "border-brand bg-brand/15 text-white"
-              : "border-white/10 bg-white/[0.03] text-white/60 hover:text-white"
-          }`}
-        >
-          Pending
-          <span className="rounded-full bg-white/10 px-2 py-0.5 text-[11px]">
-            {pendingItems.length}
-          </span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setTab("success")}
-          className={`inline-flex items-center gap-2 rounded-xl border px-4 py-2 text-xs font-medium transition ${
-            tab === "success"
-              ? "border-emerald-500/60 bg-emerald-500/15 text-emerald-300"
-              : "border-white/10 bg-white/[0.03] text-white/60 hover:text-white"
-          }`}
-        >
-          Success
-          <span className="rounded-full bg-white/10 px-2 py-0.5 text-[11px]">
-            {successItems.length}
-          </span>
-        </button>
-      </div>
-
-      {loading ? (
-        <div className="flex min-h-[30dvh] items-center justify-center">
-          <Spinner />
-        </div>
-      ) : visible.length === 0 ? (
-        <EmptyState
-          icon={<Banknote className="h-5 w-5" aria-hidden="true" />}
-          title={
-            tab === "pending"
-              ? "Tidak ada penarikan Pending"
-              : "Belum ada penarikan Success"
-          }
-          description={
-            tab === "pending"
-              ? "Semua pengajuan penarikan pengguna sudah diproses."
-              : "Riwayat pencairan yang sudah dikonfirmasi akan tampil di sini."
-          }
-        />
-      ) : (
-        <div className="space-y-3">
-          {visible.map((item) => (
-            <Card key={item.id} className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-              <div className="space-y-1.5">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-base font-semibold text-white">
-                    {formatRupiah(item.amount)}
-                  </span>
-                  <Badge tone={tab === "pending" ? "pending" : "approved"}>
-                    {tab === "pending" ? "Pending" : "Success"}
-                  </Badge>
-                </div>
-                <p className="text-xs text-white/75">
-                  {item.bank_name} · <span className="font-mono">{item.account_number}</span> a.n.{" "}
-                  <span className="font-medium text-white">{item.account_holder}</span>
-                </p>
-                <p className="text-[11px] text-white/45">
-                  Pengguna: {item.user_email} · Diajukan {formatDate(item.created_at)}
-                </p>
-              </div>
-
-              {tab === "pending" ? (
-                <Button
-                  type="button"
-                  loading={busyId === item.id}
-                  onClick={() => void markSuccess(item)}
-                  icon={<CheckCircle2 className="h-4 w-4" aria-hidden="true" />}
-                  className="w-full sm:w-auto"
+          {loading ? (
+            <div className="flex min-h-[30dvh] items-center justify-center">
+              <Spinner />
+            </div>
+          ) : visible.length === 0 ? (
+            <EmptyState
+              icon={<Banknote className="h-5 w-5" aria-hidden="true" />}
+              title={
+                tab === "pending"
+                  ? "Tidak ada penarikan Pending"
+                  : "Belum ada penarikan Success"
+              }
+              description={
+                tab === "pending"
+                  ? "Semua pengajuan penarikan pengguna sudah diproses."
+                  : "Riwayat pencairan yang sudah dikonfirmasi akan tampil di sini."
+              }
+            />
+          ) : (
+            <div className="space-y-3">
+              {visible.map((item) => (
+                <Card
+                  key={item.id}
+                  className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between"
                 >
-                  Konfirmasi Success
-                </Button>
-              ) : (
-                <div className="inline-flex items-center gap-1.5 text-xs text-emerald-400">
-                  <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-                  Terbayar
-                </div>
-              )}
-            </Card>
-          ))}
+                  <div className="space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-base font-semibold text-white">
+                        {formatRupiah(item.amount)}
+                      </span>
+                      <Badge tone={tab === "pending" ? "pending" : "approved"}>
+                        {tab === "pending" ? "Pending" : "Success"}
+                      </Badge>
+                    </div>
+                    <p className="text-xs text-white/75">
+                      {item.bank_name} · <span className="font-mono">{item.account_number}</span> a.n.{" "}
+                      <span className="font-medium text-white">{item.account_holder}</span>
+                    </p>
+                    <p className="text-[11px] text-white/45">
+                      Pemilik: {item.owner_name} · Diajukan {formatDate(item.created_at)}
+                    </p>
+                  </div>
+
+                  {tab === "pending" ? (
+                    <Button
+                      type="button"
+                      loading={busyId === item.id}
+                      onClick={() => void markSuccess(item)}
+                      icon={<CheckCircle2 className="h-4 w-4" aria-hidden="true" />}
+                      className="w-full sm:w-auto"
+                    >
+                      Konfirmasi Success
+                    </Button>
+                  ) : (
+                    <div className="inline-flex items-center gap-1.5 text-xs text-emerald-400">
+                      <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                      Terbayar
+                    </div>
+                  )}
+                </Card>
+              ))}
+            </div>
+          )}
         </div>
-      )}
+
+        <Card className="space-y-3 border-brand/35 bg-white/[0.03]">
+          <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-3">
+            <div className="flex items-center gap-2">
+              <UserX className="h-4 w-4 text-brand" aria-hidden="true" />
+              <h2 className="text-sm font-semibold text-white">Room Khusus Ban Pengguna</h2>
+            </div>
+            <span className="rounded-full bg-white/10 px-2 py-0.5 text-[11px] text-white/70">
+              {users.length} Akun
+            </span>
+          </div>
+          <p className="text-[11px] leading-relaxed text-white/55">
+            Khusus mem-ban akun pengguna yang menyetor akun Gmail belum dibuat (penarikan Pending
+            miliknya otomatis ditolak).
+          </p>
+
+          {loading ? (
+            <div className="flex h-24 items-center justify-center">
+              <Spinner />
+            </div>
+          ) : users.length === 0 ? (
+            <p className="py-4 text-center text-xs text-white/45">
+              Belum ada akun pengguna terdaftar.
+            </p>
+          ) : (
+            <div className="max-h-[460px] space-y-2 overflow-y-auto pr-1">
+              {users.map((u) => {
+                const isBanned = u.account_status === "suspended";
+                return (
+                  <div
+                    key={u.id}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-ink-900/75 px-3 py-2.5"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-semibold text-white">{u.full_name}</p>
+                      <p className="mt-0.5 text-[11px]">
+                        <span className={isBanned ? "text-brand-soft" : "text-emerald-300"}>
+                          {isBanned ? "Status: Ter-Ban" : "Status: Aktif"}
+                        </span>
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={isBanned ? "outline" : "danger"}
+                      loading={blockingUserId === u.id}
+                      onClick={() => void toggleBlockUser(u)}
+                      icon={
+                        isBanned ? (
+                          <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                        ) : (
+                          <Ban className="h-3.5 w-3.5" aria-hidden="true" />
+                        )
+                      }
+                    >
+                      {isBanned ? "Unban" : "Ban"}
+                    </Button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </Card>
+      </div>
     </>
   );
 }
