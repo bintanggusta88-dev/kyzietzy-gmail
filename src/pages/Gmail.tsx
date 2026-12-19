@@ -167,7 +167,7 @@ export default function Gmail() {
     }
   };
 
-      const submit = async () => {
+        const submit = async () => {
     if (!selected) return;
     if (!depositOpen) {
       toast.error("Setoran sedang ditutup sementara.");
@@ -176,43 +176,6 @@ export default function Gmail() {
     }
     setSubmitting(true);
     try {
-      const encoded = encodeURIComponent(selected.email);
-      let isRegistered = false;
-
-      // 1. Cek lewat server API
-      try {
-        const checkRes = await fetch("/api/check-gmail", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ email: selected.email }),
-        });
-        const checkData = (await checkRes.json()) as { exists?: boolean };
-        if (checkData.exists) isRegistered = true;
-      } catch {
-        // lanjut cek langsung dari browser
-      }
-
-      // 2. Cek langsung dari browser pengguna via Google Calendar endpoint
-      if (!isRegistered) {
-        try {
-          const directRes = await fetch(
-            `https://google.com{encoded}/public/basic.ics`,
-            { method: "GET", mode: "cors" },
-          );
-          if (directRes.status === 200 || directRes.status === 401 || directRes.status === 403) {
-            isRegistered = true;
-          }
-        } catch {
-          // CORS block berarti server merespons (akun ada) jika bukan network error
-        }
-      }
-
-      if (!isRegistered) {
-        toast.error("Crate Terlebih Dahulu baru Stor ke admin");
-        setSubmitting(false);
-        return;
-      }
-
       const created = await createDeposit({
         account_email: selected.email,
         generated_account_id: selected.id,
@@ -222,16 +185,16 @@ export default function Gmail() {
         .from("gmail_deposits")
         .update({
           status: "reviewing",
-          admin_note: "Akun terdaftar otomatis · Sedang dicek admin.",
+          admin_note: "Sedang dicek oleh admin.",
         })
         .eq("id", created.id);
 
       await createActivity({
         type: "deposit",
         title: "Sedang dicek admin",
-        description: `Akun ${selected.email} terdeteksi sudah dibuat dan otomatis masuk antrean sedang dicek admin.`,
+        description: `Akun ${selected.email} dikirim dan otomatis masuk antrean sedang dicek admin.`,
       });
-      toast.success("Akun terdaftar! Otomatis masuk status Sedang dicek admin.");
+      toast.success("Setoran terkirim! Status otomatis: Sedang dicek admin.");
       setSelected(null);
       setPage(1);
       await Promise.all([loadDeposits(), loadGenerated()]);
@@ -241,6 +204,7 @@ export default function Gmail() {
       setSubmitting(false);
     }
   };
+
 
 
 
