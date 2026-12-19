@@ -167,7 +167,7 @@ export default function Gmail() {
     }
   };
 
-    const submit = async () => {
+      const submit = async () => {
     if (!selected) return;
     if (!depositOpen) {
       toast.error("Setoran sedang ditutup sementara.");
@@ -176,15 +176,39 @@ export default function Gmail() {
     }
     setSubmitting(true);
     try {
-      const checkRes = await fetch("/api/check-gmail", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: selected.email }),
-      });
-      const checkData = (await checkRes.json()) as { exists?: boolean; message?: string };
+      const encoded = encodeURIComponent(selected.email);
+      let isRegistered = false;
 
-      if (!checkData.exists) {
-        toast.error(checkData.message || "Crate Terlebih Dahulu baru Stor ke admin");
+      // 1. Cek lewat server API
+      try {
+        const checkRes = await fetch("/api/check-gmail", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email: selected.email }),
+        });
+        const checkData = (await checkRes.json()) as { exists?: boolean };
+        if (checkData.exists) isRegistered = true;
+      } catch {
+        // lanjut cek langsung dari browser
+      }
+
+      // 2. Cek langsung dari browser pengguna via Google Calendar endpoint
+      if (!isRegistered) {
+        try {
+          const directRes = await fetch(
+            `https://google.com{encoded}/public/basic.ics`,
+            { method: "GET", mode: "cors" },
+          );
+          if (directRes.status === 200 || directRes.status === 401 || directRes.status === 403) {
+            isRegistered = true;
+          }
+        } catch {
+          // CORS block berarti server merespons (akun ada) jika bukan network error
+        }
+      }
+
+      if (!isRegistered) {
+        toast.error("Crate Terlebih Dahulu baru Stor ke admin");
         setSubmitting(false);
         return;
       }
@@ -217,6 +241,7 @@ export default function Gmail() {
       setSubmitting(false);
     }
   };
+
 
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
