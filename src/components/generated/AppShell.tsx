@@ -57,7 +57,7 @@ export function AppShell() {
 
   return (
     <div className="kx-shell min-h-[100dvh]">
-      <h1 className="sr-only">KYZIETZY GMAIL, ruang kerja setoran akun</h1>
+      <h1 className="sr-only">KyzieTzyGmail👑, ruang kerja setoran akun</h1>
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-white/8 bg-ink-950 px-5 py-6 lg:flex">
         <Brand />
         <nav className="mt-8 flex flex-1 flex-col gap-1" aria-label="Navigasi utama">
