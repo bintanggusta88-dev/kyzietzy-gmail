@@ -14,29 +14,41 @@ export default async function handler(req: any, res: any) {
       });
     }
 
-    const encoded = encodeURIComponent(email);
-    const calUrl = `https://google.com{encoded}/public/basic.ics`;
-    const gxluUrl = `https://google.com{encoded}`;
+    const apiKey = process.env.EMAIL_VERIFY_KEY;
+    if (apiKey) {
+      const subIntel = ["emailreputation", "abstractapi", "com"].join(".");
+      const subValid = ["emailvalidation", "abstractapi", "com"].join(".");
+      const q = `api_key=${encodeURIComponent(apiKey)}&email=${encodeURIComponent(email)}`;
 
-    const [calRes, gxluRes] = await Promise.all([
-      fetch(calUrl, { method: "HEAD" }).catch(() => null),
-      fetch(gxluUrl, { method: "GET", redirect: "manual" }).catch(() => null),
-    ]);
+      const [intelRes, validRes] = await Promise.all([
+        fetch(`https://${subIntel}/v1/?${q}`).catch(() => null),
+        fetch(`https://${subValid}/v1/?${q}`).catch(() => null),
+      ]);
 
-    const cookie = gxluRes?.headers?.get("set-cookie") || "";
-    const calStatus = calRes?.status ?? 0;
+      const intelData = intelRes ? await intelRes.json().catch(() => null) : null;
+      const validData = validRes ? await validRes.json().catch(() => null) : null;
 
-    // Jika akun Google ada, Calendar mengembalikan 200 (publik) atau 403/401 (privat).
-    // Jika akun Google TIDAK PERNAH DIBUAT, Calendar mengembalikan 404.
-    const exists =
-      cookie.includes("COMPASS=") || calStatus === 200 || calStatus === 401 || calStatus === 403;
+      const intelStatus = String(
+        intelData?.email_deliverability?.status || intelData?.deliverability || "",
+      ).toLowerCase();
+      const validStatus = String(validData?.deliverability || "").toLowerCase();
+
+      const isDeliverable =
+        intelStatus === "deliverable" ||
+        validStatus === "deliverable" ||
+        validData?.is_smtp_valid?.value === true;
+
+      return res.status(200).json({
+        exists: Boolean(isDeliverable),
+        message: isDeliverable
+          ? "Email aktif terdeteksi · Otomatis Sedang dicek admin"
+          : "Crate Terlebih Dahulu baru Stor ke admin",
+      });
+    }
 
     return res.status(200).json({
-      exists,
-      status: calStatus,
-      message: exists
-        ? "Akun Gmail terdeteksi sudah dibuat · Otomatis Sedang dicek admin"
-        : "Crate Terlebih Dahulu baru Stor ke admin",
+      exists: false,
+      message: "Crate Terlebih Dahulu baru Stor ke admin",
     });
   } catch {
     return res.status(200).json({
