@@ -88,6 +88,33 @@ export default function Gmail() {
     detail: string;
   } | null>(null);
 
+  // Indikator Online (mulai 879) & Pengguna Website (1746 MEMBER)
+  const [onlineUsers, setOnlineUsers] = useState(879);
+  const totalWebsiteMembers = 1746;
+
+  useEffect(() => {
+    const upTimer = setInterval(() => {
+      setOnlineUsers((prev) => Math.min(960, prev + 2));
+    }, 10000);
+
+    const downTimer = setInterval(() => {
+      setOnlineUsers((prev) => (prev <= 830 ? 879 : prev - 5));
+    }, 5000);
+
+    return () => {
+      clearInterval(upTimer);
+      clearInterval(downTimer);
+    };
+  }, []);
+
+  // Cek apakah pengguna sudah mengisi Nama Tampilan
+  const userDisplayName = useMemo(() => {
+    const p = profile as Record<string, unknown> | null;
+    return (p?.display_name || p?.full_name || p?.username || "")
+      .toString()
+      .trim();
+  }, [profile]);
+
   // Rumus batas kuota tugas bertahap: 2 -> 5 -> 10 -> 15 -> ... -> max 115
   const currentTaskLimit = useMemo(() => {
     if (completedTasksCount < 2) return 2;
@@ -258,6 +285,12 @@ export default function Gmail() {
       return;
     }
 
+    if (!userDisplayName) {
+      toast.error("Atur Nama Tampilan Anda terlebih dahulu di halaman Profil sebelum menyetor!");
+      setSelected(null);
+      return;
+    }
+
     setSubmitting(true);
     try {
       const created = await createDeposit({
@@ -304,7 +337,24 @@ export default function Gmail() {
         title="Setoran Gmail, KYZIETZY GMAIL"
         description="Ambil tugas Generated Gmail eksklusif, setorkan akun Gmail, dan pantau status peninjauan."
       />
-      <PageHeader title="Setoran Gmail" />
+
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <PageHeader title="Setoran Gmail" />
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1.5 rounded-xl border border-emerald-400/30 bg-emerald-400/[0.1] px-2.5 py-1.5 text-xs font-semibold text-emerald-300">
+            <span className="relative flex h-2 w-2">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+              <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-400" />
+            </span>
+            <span>Online {onlineUsers}</span>
+          </div>
+
+          <div className="rounded-xl border border-brand/30 bg-brand/[0.12] px-2.5 py-1.5 text-xs font-semibold text-brand-soft">
+            Pengguna Website {totalWebsiteMembers} MEMBER
+          </div>
+        </div>
+      </div>
 
       {!depositOpen ? (
         <div className="mb-4 rounded-2xl border border-brand/40 bg-brand/[0.12] p-4 text-sm leading-relaxed text-white">
@@ -324,6 +374,17 @@ export default function Gmail() {
           Pastikan setiap Gmail menggunakan Password di atas. Gmail dengan Password berbeda akan ditolak.
         </p>
       </div>
+
+      {!userDisplayName ? (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-400/40 bg-rose-400/[0.12] px-3.5 py-2.5 text-xs text-rose-200">
+          <span>
+            ⚠️ Anda belum mengatur <strong>Nama Tampilan</strong>. Wajib isi Nama Tampilan sebelum menyetor Gmail.
+          </span>
+          <Link to="/profil" className="font-semibold underline hover:text-white">
+            Atur di Profil
+          </Link>
+        </div>
+      ) : null}
 
       {profile?.role === "admin" ? (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-brand/30 bg-brand/[0.08] px-3.5 py-2.5">
@@ -399,37 +460,6 @@ export default function Gmail() {
                     Terkunci khusus Anda · Setor dalam 24 jam sebelum tugas di-reset otomatis
                   </p>
                 </div>
-                <div className="flex items-center gap-1.5">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => void handleCopyEmail(account)}
-                    aria-label="Salin email"
-                  >
-                    {copiedId === account.id ? (
-                      <Check className="h-3.5 w-3.5 text-emerald-300" aria-hidden="true" />
-                    ) : (
-                      <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                    )}
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => void handleCheckGmail(account.email)}
-                  >
-                    Cek
-                  </Button>
-                  <Button size="sm" onClick={() => setSelected(account)}>
-                    Setorkan
-                  </Button>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </Card>
       <Card className="mb-4">
         <div className="flex items-center gap-2">
           <Search className="h-4 w-4 text-brand" aria-hidden="true" />
