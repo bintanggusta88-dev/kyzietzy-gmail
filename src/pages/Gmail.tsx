@@ -225,7 +225,6 @@ export default function Gmail() {
     const end = Math.min(total, page * pageSize);
     return `${start}–${end} dari ${total} setoran`;
   }, [page, pageSize, total]);
-
   return (
     <>
       <PageMeta
@@ -252,6 +251,7 @@ export default function Gmail() {
           Pastikan setiap Gmail menggunakan Password di atas. Gmail dengan Password berbeda akan ditolak.
         </p>
       </div>
+
       {profile?.role === "admin" ? (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-brand/30 bg-brand/[0.08] px-3.5 py-2.5">
           <p className="text-xs text-white/70">
@@ -378,7 +378,6 @@ export default function Gmail() {
           </div>
         </div>
       </Card>
-
       {loading ? (
         <Card className="flex h-56 items-center justify-center">
           <Spinner />
@@ -465,8 +464,6 @@ export default function Gmail() {
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-xs text-white/45">
             <p>{rangeLabel}</p>
             <div className="flex items-center gap-2">
-              <Button
-                variant="outline"
               <Button
                 variant="outline"
                 size="sm"
