@@ -83,7 +83,7 @@ export default function Gmail() {
   const [checkerEmail, setCheckerEmail] = useState("");
   const [checkingEmail, setCheckingEmail] = useState(false);
   const [checkerResult, setCheckerResult] = useState<{
-    status: "not_created" | "reviewing" | "ready" | "approved" | "rejected";
+    status: "reviewing" | "ready" | "approved" | "rejected";
     title: string;
     detail: string;
   } | null>(null);
@@ -95,6 +95,7 @@ export default function Gmail() {
   }, [completedTasksCount]);
 
   const canClaimMore = myClaimed.length < currentTaskLimit;
+
   useEffect(() => {
     const timer = setTimeout(() => {
       setSearch(searchInput.trim());
@@ -129,7 +130,6 @@ export default function Gmail() {
     if (!profile) return;
     setGeneratedLoading(true);
     try {
-      // Auto-reset tugas yang belum disetor lebih dari 24 jam
       await supabase.rpc("release_expired_generated_accounts");
 
       const [claimedList, availablePool, settings, totalDoneRes] = await Promise.all([
@@ -186,7 +186,6 @@ export default function Gmail() {
       setClaiming(false);
     }
   };
-
   const handleCopyEmail = async (account: GeneratedAccount) => {
     try {
       await navigator.clipboard.writeText(account.email);
@@ -237,30 +236,11 @@ export default function Gmail() {
             detail: `Email ${emailToCheck} sudah masuk antrean dan sedang dicek admin.`,
           });
         }
-        return;
-      }
-
-      const res = await fetch("/api/check-email", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: emailToCheck }),
-      });
-
-      const data = await res.json().catch(() => null);
-
-      if (res.ok && data?.exists) {
-        setCheckerResult({
-          status: "ready",
-          title: "✅ Email Aktif Terdeteksi (Siap Disetor)",
-          detail: `Akun ${emailToCheck} sudah dibuat. Silakan tekan tombol Setorkan.`,
-        });
       } else {
         setCheckerResult({
-          status: "not_created",
-          title: "⚠️ Email Belum Dibuat",
-          detail:
-            data?.message ||
-            `Akun ${emailToCheck} belum terdaftar di Google. Create terlebih dahulu baru Setor ke admin.`,
+          status: "ready",
+          title: "📋 Belum Disetor",
+          detail: `Email ${emailToCheck} belum masuk daftar setoran. Pastikan akun sudah dibuat lalu tekan Setorkan.`,
         });
       }
     } catch {
@@ -269,6 +249,7 @@ export default function Gmail() {
       setCheckingEmail(false);
     }
   };
+
   const submit = async () => {
     if (!selected) return;
     if (!depositOpen) {
@@ -279,21 +260,6 @@ export default function Gmail() {
 
     setSubmitting(true);
     try {
-      const checkRes = await fetch("/api/check-email", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: selected.email }),
-      });
-
-      const checkData = await checkRes.json().catch(() => null);
-
-      if (!checkRes.ok || !checkData?.exists) {
-        toast.error(
-          checkData?.message || "Email belum dibuat! Create terlebih dahulu baru Setor ke admin."
-        );
-        return;
-      }
-
       const created = await createDeposit({
         account_email: selected.email,
         generated_account_id: selected.id,
@@ -470,7 +436,7 @@ export default function Gmail() {
           <h2 className="text-sm font-semibold text-white">Cek Status Gmail (Checker)</h2>
         </div>
         <p className="mt-1 text-xs text-white/50">
-          Cek apakah akun Gmail sudah terdeteksi aktif atau otomatis sedang dicek admin.
+          Cek apakah akun Gmail sudah masuk antrean sedang dicek admin atau belum disetor.
         </p>
 
         <form
@@ -500,7 +466,7 @@ export default function Gmail() {
         {checkerResult ? (
           <div
             className={`mt-3 rounded-xl border p-3 text-xs ${
-              checkerResult.status === "not_created" || checkerResult.status === "rejected"
+              checkerResult.status === "rejected"
                 ? "border-rose-400/30 bg-rose-400/[0.08] text-rose-200"
                 : checkerResult.status === "reviewing"
                   ? "border-amber-400/30 bg-amber-400/[0.08] text-amber-200"
@@ -672,8 +638,8 @@ export default function Gmail() {
             <DialogDescription className="text-white/55">
               Pastikan akun <span className="font-medium text-white">{selected?.email}</span> sudah
               Anda buat dan menggunakan password{" "}
-              <span className="font-mono font-semibold text-emerald-300">goldacok</span>. Jika belum
-              dibuat, sistem akan menampilkan notif Email tidak terdaftar.
+              <span className="font-mono font-semibold text-emerald-300">goldacok</span>. Setelah
+              dikirim, status otomatis masuk antrean sedang dicek admin.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="gap-2">
