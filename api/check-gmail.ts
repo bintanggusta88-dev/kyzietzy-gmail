@@ -4,7 +4,7 @@ export const config = {
 
 async function checkViaGxlu(email: string): Promise<boolean | null> {
   try {
-    const url = `https://google.com{encodeURIComponent(email)}`;
+    const url = "https://google.com" + encodeURIComponent(email);
     const res = await fetch(url, {
       method: "GET",
       redirect: "manual",
@@ -45,7 +45,9 @@ async function checkViaAccountLookup(email: string): Promise<boolean | null> {
     if (
       text.includes("Someone already has that username") ||
       text.includes("That username is taken") ||
-      text.includes("already taken")
+      text.includes("already taken") ||
+      text.includes('"Valid":"false"') ||
+      text.includes('"Valid": "false"')
     ) {
       return true;
     }
