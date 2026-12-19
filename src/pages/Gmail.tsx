@@ -70,6 +70,7 @@ export default function Gmail() {
 
   const [myClaimed, setMyClaimed] = useState<GeneratedAccount[]>([]);
   const [poolCount, setPoolCount] = useState(0);
+  const [completedTasksCount, setCompletedTasksCount] = useState(0);
   const [generatedLoading, setGeneratedLoading] = useState(true);
   const [claiming, setClaiming] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -79,7 +80,6 @@ export default function Gmail() {
   const [depositOpen, setDepositOpen] = useState(true);
   const [closedMessage, setClosedMessage] = useState(DEFAULT_CLOSED_MESSAGE);
 
-  // State Fitur Gmail Checker Pengguna
   const [checkerEmail, setCheckerEmail] = useState("");
   const [checkingEmail, setCheckingEmail] = useState(false);
   const [checkerResult, setCheckerResult] = useState<{
@@ -88,6 +88,12 @@ export default function Gmail() {
     detail: string;
   } | null>(null);
 
+  const currentTaskLimit = useMemo(() => {
+    if (completedTasksCount < 2) return 2;
+    return Math.min(115, Math.floor(completedTasksCount / 5) * 5 + 5);
+  }, [completedTasksCount]);
+
+  const canClaimMore = myClaimed.length < currentTaskLimit;
   useEffect(() => {
     const timer = setTimeout(() => {
       setSearch(searchInput.trim());
@@ -122,13 +128,19 @@ export default function Gmail() {
     if (!profile) return;
     setGeneratedLoading(true);
     try {
-      const [claimedList, availablePool, settings] = await Promise.all([
+      const [claimedList, availablePool, settings, totalDoneRes] = await Promise.all([
         listGeneratedAccounts({ userId: profile.id, status: "claimed" }),
         countAvailableGeneratedPool(),
         getPlatformSettings().catch(() => null),
+        supabase
+          .from("gmail_deposits")
+          .select("id", { count: "exact", head: true })
+          .eq("user_id", profile.id)
+          .in("status", ["approved", "reviewing", "pending"]),
       ]);
       setMyClaimed(claimedList);
       setPoolCount(availablePool);
+      setCompletedTasksCount(totalDoneRes.count ?? 0);
       if (settings) {
         setDepositOpen(settings.deposit_open);
         setClosedMessage(settings.deposit_closed_message || DEFAULT_CLOSED_MESSAGE);
@@ -151,6 +163,12 @@ export default function Gmail() {
   const handleClaimTask = async () => {
     if (!depositOpen) {
       toast.error("Setoran sedang ditutup sementara.");
+      return;
+    }
+    if (!canClaimMore) {
+      toast.error(
+        `Batas ambil tugas saat ini maksimal ${currentTaskLimit} akun. Setorkan dulu tugas yang ada!`
+      );
       return;
     }
     setClaiming(true);
@@ -257,7 +275,6 @@ export default function Gmail() {
 
     setSubmitting(true);
     try {
-      // 1. Cek dulu ke API apakah Gmail sudah dibuat di Google
       const checkRes = await fetch("/api/check-email", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -273,7 +290,6 @@ export default function Gmail() {
         return;
       }
 
-      // 2. Jika aktif, simpan setoran ke Supabase
       const created = await createDeposit({
         account_email: selected.email,
         generated_account_id: selected.id,
@@ -363,17 +379,26 @@ export default function Gmail() {
             </p>
           </div>
           {depositOpen ? (
-            <Button
-              type="button"
-              size="sm"
-              loading={claiming}
-              disabled={poolCount === 0}
-              onClick={() => void handleClaimTask()}
-              icon={<MailPlus className="h-4 w-4" aria-hidden="true" />}
-              className="w-full shrink-0 sm:w-auto"
-            >
-              {poolCount > 0 ? `Ambil tugas Gmail (${poolCount})` : "Stok tugas habis"}
-            </Button>
+            <div className="flex flex-col items-end gap-1">
+              <Button
+                type="button"
+                size="sm"
+                loading={claiming}
+                disabled={poolCount === 0 || !canClaimMore}
+                onClick={() => void handleClaimTask()}
+                icon={<MailPlus className="h-4 w-4" aria-hidden="true" />}
+                className="w-full shrink-0 sm:w-auto"
+              >
+                {!canClaimMore
+                  ? `Batas tugas penuh (${myClaimed.length}/${currentTaskLimit})`
+                  : poolCount > 0
+                    ? `Ambil tugas Gmail (${poolCount})`
+                    : "Stok tugas habis"}
+              </Button>
+              <span className="text-[11px] text-white/50">
+                Kuota Anda: {myClaimed.length} / {currentTaskLimit} tugas (Selesai: {completedTasksCount})
+              </span>
+            </div>
           ) : null}
         </div>
 
@@ -436,7 +461,6 @@ export default function Gmail() {
         )}
       </Card>
 
-      {/* FITUR CHECKER GMAIL UNTUK PENGGUNA */}
       <Card className="mb-4">
         <div className="flex items-center gap-2">
           <Search className="h-4 w-4 text-brand" aria-hidden="true" />
@@ -485,6 +509,7 @@ export default function Gmail() {
           </div>
         ) : null}
       </Card>
+
       <Card className="mb-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
           <div className="relative flex-1">
