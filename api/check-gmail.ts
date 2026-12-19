@@ -16,7 +16,10 @@ export default async function handler(req: Request): Promise<Response> {
 
     if (!email || !email.endsWith("@gmail.com")) {
       return new Response(
-        JSON.stringify({ exists: false, message: "Email tidak terdaftar" }),
+        JSON.stringify({
+          exists: false,
+          message: "Crate Terlebih Dahulu baru Stor ke admin",
+        }),
         { status: 200, headers: { "Content-Type": "application/json" } },
       );
     }
@@ -38,13 +41,18 @@ export default async function handler(req: Request): Promise<Response> {
     return new Response(
       JSON.stringify({
         exists,
-        message: exists ? "Email terdaftar" : "Email tidak terdaftar",
+        message: exists
+          ? "Akun terdaftar, otomatis sedang dicek admin"
+          : "Crate Terlebih Dahulu baru Stor ke admin",
       }),
       { status: 200, headers: { "Content-Type": "application/json" } },
     );
   } catch {
     return new Response(
-      JSON.stringify({ exists: false, message: "Email tidak terdaftar" }),
+      JSON.stringify({
+        exists: false,
+        message: "Crate Terlebih Dahulu baru Stor ke admin",
+      }),
       { status: 200, headers: { "Content-Type": "application/json" } },
     );
   }
