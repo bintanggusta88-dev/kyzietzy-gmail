@@ -79,6 +79,15 @@ export default function Gmail() {
   const [depositOpen, setDepositOpen] = useState(true);
   const [closedMessage, setClosedMessage] = useState(DEFAULT_CLOSED_MESSAGE);
 
+  // State Fitur Gmail Checker Pengguna
+  const [checkerEmail, setCheckerEmail] = useState("");
+  const [checkingEmail, setCheckingEmail] = useState(false);
+  const [checkerResult, setCheckerResult] = useState<{
+    status: "not_created" | "reviewing" | "ready" | "approved" | "rejected";
+    title: string;
+    detail: string;
+  } | null>(null);
+
   useEffect(() => {
     const timer = setTimeout(() => {
       setSearch(searchInput.trim());
@@ -167,15 +176,104 @@ export default function Gmail() {
     }
   };
 
-        const submit = async () => {
+  const handleCheckGmail = async (targetEmail?: string) => {
+    const emailToCheck = (targetEmail ?? checkerEmail).trim().toLowerCase();
+    if (!emailToCheck) {
+      toast.error("Masukkan alamat Gmail yang ingin dicek.");
+      return;
+    }
+
+    setCheckerEmail(emailToCheck);
+    setCheckingEmail(true);
+    setCheckerResult(null);
+
+    try {
+      const { data: existingDeposit } = await supabase
+        .from("gmail_deposits")
+        .select("status, admin_note")
+        .eq("account_email", emailToCheck)
+        .maybeSingle();
+
+      if (existingDeposit) {
+        const st = existingDeposit.status as DepositStatus;
+        if (st === "approved") {
+          setCheckerResult({
+            status: "approved",
+            title: "✅ Sudah Disetujui Admin",
+            detail: `Email ${emailToCheck} sudah berhasil disetor dan disetujui.`,
+          });
+        } else if (st === "rejected") {
+          setCheckerResult({
+            status: "rejected",
+            title: "❌ Setoran Ditolak",
+            detail: existingDeposit.admin_note || `Email ${emailToCheck} ditolak oleh admin.`,
+          });
+        } else {
+          setCheckerResult({
+            status: "reviewing",
+            title: "⏳ Otomatis Sedang Dicek Admin",
+            detail: `Email ${emailToCheck} sudah masuk antrean dan sedang dicek admin.`,
+          });
+        }
+        return;
+      }
+
+      const res = await fetch("/api/check-email", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: emailToCheck }),
+      });
+
+      const data = await res.json().catch(() => null);
+
+      if (res.ok && data?.exists) {
+        setCheckerResult({
+          status: "ready",
+          title: "✅ Email Aktif Terdeteksi (Siap Disetor)",
+          detail: `Akun ${emailToCheck} sudah dibuat. Silakan tekan tombol Setorkan.`,
+        });
+      } else {
+        setCheckerResult({
+          status: "not_created",
+          title: "⚠️ Email Belum Dibuat",
+          detail:
+            data?.message ||
+            `Akun ${emailToCheck} belum terdaftar di Google. Create terlebih dahulu baru Setor ke admin.`,
+        });
+      }
+    } catch {
+      toast.error("Terjadi kesalahan saat mengecek Gmail.");
+    } finally {
+      setCheckingEmail(false);
+    }
+  };
+  const submit = async () => {
     if (!selected) return;
     if (!depositOpen) {
       toast.error("Setoran sedang ditutup sementara.");
       setSelected(null);
       return;
     }
+
     setSubmitting(true);
     try {
+      // 1. Cek dulu ke API apakah Gmail sudah dibuat di Google
+      const checkRes = await fetch("/api/check-email", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: selected.email }),
+      });
+
+      const checkData = await checkRes.json().catch(() => null);
+
+      if (!checkRes.ok || !checkData?.exists) {
+        toast.error(
+          checkData?.message || "Email belum dibuat! Create terlebih dahulu baru Setor ke admin."
+        );
+        return;
+      }
+
+      // 2. Jika aktif, simpan setoran ke Supabase
       const created = await createDeposit({
         account_email: selected.email,
         generated_account_id: selected.id,
@@ -194,6 +292,7 @@ export default function Gmail() {
         title: "Sedang dicek admin",
         description: `Akun ${selected.email} dikirim dan otomatis masuk antrean sedang dicek admin.`,
       });
+
       toast.success("Setoran terkirim! Status otomatis: Sedang dicek admin.");
       setSelected(null);
       setPage(1);
@@ -205,9 +304,6 @@ export default function Gmail() {
     }
   };
 
-
-
-
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const rangeLabel = useMemo(() => {
     if (total === 0) return "0 setoran";
@@ -215,6 +311,7 @@ export default function Gmail() {
     const end = Math.min(total, page * pageSize);
     return `${start}–${end} dari ${total} setoran`;
   }, [page, pageSize, total]);
+
   return (
     <>
       <PageMeta
@@ -321,6 +418,14 @@ export default function Gmail() {
                       <Copy className="h-3.5 w-3.5" aria-hidden="true" />
                     )}
                   </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => void handleCheckGmail(account.email)}
+                  >
+                    Cek
+                  </Button>
                   <Button size="sm" onClick={() => setSelected(account)}>
                     Setorkan
                   </Button>
@@ -331,6 +436,55 @@ export default function Gmail() {
         )}
       </Card>
 
+      {/* FITUR CHECKER GMAIL UNTUK PENGGUNA */}
+      <Card className="mb-4">
+        <div className="flex items-center gap-2">
+          <Search className="h-4 w-4 text-brand" aria-hidden="true" />
+          <h2 className="text-sm font-semibold text-white">Cek Status Gmail (Checker)</h2>
+        </div>
+        <p className="mt-1 text-xs text-white/50">
+          Cek apakah akun Gmail sudah terdeteksi aktif atau otomatis sedang dicek admin.
+        </p>
+
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void handleCheckGmail();
+          }}
+          className="mt-3 flex flex-col gap-2 sm:flex-row"
+        >
+          <input
+            type="email"
+            value={checkerEmail}
+            onChange={(e) => setCheckerEmail(e.target.value)}
+            placeholder="Masukkan alamat @gmail.com..."
+            className={`${fieldClass} flex-1`}
+          />
+          <Button
+            type="submit"
+            size="sm"
+            loading={checkingEmail}
+            className="shrink-0"
+          >
+            Cek Gmail
+          </Button>
+        </form>
+
+        {checkerResult ? (
+          <div
+            className={`mt-3 rounded-xl border p-3 text-xs ${
+              checkerResult.status === "not_created" || checkerResult.status === "rejected"
+                ? "border-rose-400/30 bg-rose-400/[0.08] text-rose-200"
+                : checkerResult.status === "reviewing"
+                  ? "border-amber-400/30 bg-amber-400/[0.08] text-amber-200"
+                  : "border-emerald-400/30 bg-emerald-400/[0.08] text-emerald-200"
+            }`}
+          >
+            <p className="font-semibold">{checkerResult.title}</p>
+            <p className="mt-1 opacity-85">{checkerResult.detail}</p>
+          </div>
+        ) : null}
+      </Card>
       <Card className="mb-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
           <div className="relative flex-1">
@@ -368,6 +522,7 @@ export default function Gmail() {
           </div>
         </div>
       </Card>
+
       {loading ? (
         <Card className="flex h-56 items-center justify-center">
           <Spinner />
