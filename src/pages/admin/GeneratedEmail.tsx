@@ -38,10 +38,18 @@ export default function GeneratedEmail() {
         new Set(list.map((i) => i.user_id).filter((id): id is string => Boolean(id))),
       );
       if (ids.length > 0) {
-        const { data } = await supabase.from("profiles").select("id, email").in("id", ids);
+        const { data } = await supabase
+          .from("profiles")
+          .select("id, full_name, email")
+          .in("id", ids);
         const map: Record<string, string> = {};
-        for (const p of (data ?? []) as { id: string; email: string | null }[]) {
-          if (p.email) map[p.id] = p.email;
+        for (const p of (data ?? []) as {
+          id: string;
+          full_name: string | null;
+          email: string | null;
+        }[]) {
+          const name = p.full_name?.trim() || "Pengguna";
+          map[p.id] = p.email ? `${name} (${p.email})` : name;
         }
         setUserMap(map);
       }
@@ -163,7 +171,9 @@ export default function GeneratedEmail() {
                       Diambil: {item.user_id ? userMap[item.user_id] ?? "Pengguna" : "Pengguna"}
                     </Badge>
                   ) : (
-                    <Badge tone="approved">Sudah disetor</Badge>
+                    <Badge tone="approved">
+                      Sudah disetor · {item.user_id ? userMap[item.user_id] ?? "Pengguna" : "Pengguna"}
+                    </Badge>
                   )}
                 </div>
                 <p className="text-[11px] text-white/45">
