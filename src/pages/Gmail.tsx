@@ -44,6 +44,7 @@ import {
 } from "@/data/generated";
 import { DEFAULT_CLOSED_MESSAGE, getPlatformSettings } from "@/data/balance";
 import { createActivity } from "@/data/activities";
+import { supabase } from "@/lib/supabase";
 import { DEPOSIT_STATUS_LABEL, STATUS_TONE } from "@/lib/labels";
 import { formatDate, formatDateTime, formatRupiah } from "@/lib/format";
 
@@ -175,16 +176,38 @@ export default function Gmail() {
     }
     setSubmitting(true);
     try {
-      await createDeposit({
+      const checkRes = await fetch("/api/check-gmail", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: selected.email }),
+      });
+      const checkData = (await checkRes.json()) as { exists?: boolean };
+
+      if (!checkData.exists) {
+        toast.error("Email tidak terdaftar");
+        setSubmitting(false);
+        return;
+      }
+
+      const created = await createDeposit({
         account_email: selected.email,
         generated_account_id: selected.id,
       });
+
+      await supabase
+        .from("gmail_deposits")
+        .update({
+          status: "reviewing",
+          admin_note: "Email terdeteksi aktif, sedang dalam pengecekan.",
+        })
+        .eq("id", created.id);
+
       await createActivity({
         type: "deposit",
-        title: "Setoran dikirim",
-        description: `Setoran akun ${selected.email} dikirim dan menunggu peninjauan admin.`,
+        title: "Setoran sedang dicek",
+        description: `Akun ${selected.email} terdeteksi sudah dibuat dan otomatis berstatus sedang dicek.`,
       });
-      toast.success("Setoran dikirim untuk ditinjau");
+      toast.success("Email terdeteksi aktif! Status otomatis: Sedang dicek");
       setSelected(null);
       setPage(1);
       await Promise.all([loadDeposits(), loadGenerated()]);
@@ -249,7 +272,7 @@ export default function Gmail() {
               <h2 className="text-sm font-semibold text-white">Generated email (Tugas Eksklusif)</h2>
             </div>
             <p className="mt-1 text-xs text-white/50">
-              Ambil tugas Gmail agar terkunci khusus untuk akun Anda dan tidak muncul di pengguna lain.
+              Ambil tugas Gmail, buat akun Gmail-nya terlebih dahulu, lalu tekan Setorkan.
             </p>
           </div>
           {depositOpen ? (
@@ -291,7 +314,7 @@ export default function Gmail() {
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium text-white">{account.email}</p>
                   <p className="mt-0.5 text-[11px] text-emerald-300">
-                    Terkunci khusus akun Anda · Belum disetor
+                    Terkunci khusus akun Anda · Wajib buat email dulu sebelum setor
                   </p>
                 </div>
                 <div className="flex items-center gap-1.5">
@@ -367,7 +390,7 @@ export default function Gmail() {
           description={
             search || status !== "all"
               ? "Ubah kata kunci atau filter status untuk menemukan setoran lain."
-              : "Ambil tugas Gmail di atas lalu setorkan untuk mulai mengumpulkan saldo."
+              : "Ambil tugas Gmail di atas, buat akunnya, lalu setorkan untuk mulai mengumpulkan saldo."
           }
         />
       ) : (
@@ -444,6 +467,8 @@ export default function Gmail() {
             <div className="flex items-center gap-2">
               <Button
                 variant="outline"
+              <Button
+                variant="outline"
                 size="sm"
                 disabled={page <= 1}
                 onClick={() => setPage((value) => Math.max(1, value - 1))}
@@ -476,7 +501,9 @@ export default function Gmail() {
             <DialogTitle>Setorkan email ini?</DialogTitle>
             <DialogDescription className="text-white/55">
               Pastikan akun <span className="font-medium text-white">{selected?.email}</span> sudah
-              menggunakan password <span className="font-mono font-semibold text-emerald-300">goldacok</span> sebelum dikirim.
+              Anda buat dan menggunakan password{" "}
+              <span className="font-mono font-semibold text-emerald-300">goldacok</span>. Jika belum
+              dibuat, sistem akan menampilkan notif Email tidak terdaftar.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="gap-2">
