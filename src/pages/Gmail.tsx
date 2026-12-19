@@ -88,7 +88,6 @@ export default function Gmail() {
     detail: string;
   } | null>(null);
 
-  // Indikator Online (mulai 879) & Pengguna Website (1746 MEMBER)
   const [onlineUsers, setOnlineUsers] = useState(879);
   const totalWebsiteMembers = 1746;
 
@@ -107,7 +106,6 @@ export default function Gmail() {
     };
   }, []);
 
-  // Cek apakah pengguna sudah mengisi Nama Tampilan
   const userDisplayName = useMemo(() => {
     const p = profile as Record<string, unknown> | null;
     return (p?.display_name || p?.full_name || p?.username || "")
@@ -115,7 +113,6 @@ export default function Gmail() {
       .trim();
   }, [profile]);
 
-  // Rumus batas kuota tugas bertahap: 2 -> 5 -> 10 -> 15 -> ... -> max 115
   const currentTaskLimit = useMemo(() => {
     if (completedTasksCount < 2) return 2;
     return Math.min(115, Math.floor(completedTasksCount / 5) * 5 + 5);
@@ -460,6 +457,38 @@ export default function Gmail() {
                     Terkunci khusus Anda · Setor dalam 24 jam sebelum tugas di-reset otomatis
                   </p>
                 </div>
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => void handleCopyEmail(account)}
+                    aria-label="Salin email"
+                  >
+                    {copiedId === account.id ? (
+                      <Check className="h-3.5 w-3.5 text-emerald-300" aria-hidden="true" />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => void handleCheckGmail(account.email)}
+                  >
+                    Cek
+                  </Button>
+                  <Button size="sm" onClick={() => setSelected(account)}>
+                    Setorkan
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
+
       <Card className="mb-4">
         <div className="flex items-center gap-2">
           <Search className="h-4 w-4 text-brand" aria-hidden="true" />
