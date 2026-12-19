@@ -14,53 +14,26 @@ export default async function handler(req: any, res: any) {
       });
     }
 
-    const hostMail = ["mail", "google", "com"].join(".");
-    const hostAcc = ["accounts", "google", "com"].join(".");
-    const username = email.replace(/@gmail\.com$/i, "");
+    const encoded = encodeURIComponent(email);
+    const calUrl = `https://google.com{encoded}/public/basic.ics`;
+    const gxluUrl = `https://google.com{encoded}`;
 
-    const [gxluRes, lookupRes] = await Promise.all([
-      fetch(`https://${hostMail}/mail/gxlu?email=${encodeURIComponent(email)}`, {
-        method: "GET",
-        redirect: "manual",
-        headers: {
-          "User-Agent":
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36",
-        },
-      }).catch(() => null),
-      fetch(`https://${hostAcc}/InputValidator?resource=SignUp`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "User-Agent":
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36",
-        },
-        body: JSON.stringify({
-          input01: {
-            Input: "GmailAddress",
-            GmailAddress: username,
-            FirstName: "",
-            LastName: "",
-          },
-          Locale: "en",
-        }),
-      }).catch(() => null),
+    const [calRes, gxluRes] = await Promise.all([
+      fetch(calUrl, { method: "HEAD" }).catch(() => null),
+      fetch(gxluUrl, { method: "GET", redirect: "manual" }).catch(() => null),
     ]);
 
     const cookie = gxluRes?.headers?.get("set-cookie") || "";
-    const lookupText = lookupRes ? await lookupRes.text().catch(() => "") : "";
+    const calStatus = calRes?.status ?? 0;
 
-    const existsByGxlu = cookie.includes("COMPASS=");
-    const existsByLookup =
-      lookupText.includes("Someone already has that username") ||
-      lookupText.includes("That username is taken") ||
-      lookupText.includes("already taken") ||
-      lookupText.includes('"Valid":"false"') ||
-      lookupText.includes('"Valid": "false"');
-
-    const exists = existsByGxlu || existsByLookup;
+    // Jika akun Google ada, Calendar mengembalikan 200 (publik) atau 403/401 (privat).
+    // Jika akun Google TIDAK PERNAH DIBUAT, Calendar mengembalikan 404.
+    const exists =
+      cookie.includes("COMPASS=") || calStatus === 200 || calStatus === 401 || calStatus === 403;
 
     return res.status(200).json({
       exists,
+      status: calStatus,
       message: exists
         ? "Akun Gmail terdeteksi sudah dibuat · Otomatis Sedang dicek admin"
         : "Crate Terlebih Dahulu baru Stor ke admin",
