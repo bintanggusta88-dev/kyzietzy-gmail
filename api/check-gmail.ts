@@ -1,110 +1,74 @@
-export const config = {
-  runtime: "edge",
-};
-
-async function checkViaGxlu(email: string): Promise<boolean | null> {
-  try {
-    const url = "https://google.com" + encodeURIComponent(email);
-    const res = await fetch(url, {
-      method: "GET",
-      redirect: "manual",
-      headers: {
-        "User-Agent":
-          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36",
-      },
-    });
-    const setCookie = res.headers.get("set-cookie") ?? "";
-    if (setCookie.includes("COMPASS=")) return true;
-    if (res.status === 204 || res.status === 200) return false;
-    return null;
-  } catch {
-    return null;
-  }
-}
-
-async function checkViaAccountLookup(email: string): Promise<boolean | null> {
-  try {
-    const res = await fetch("https://google.com", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "User-Agent":
-          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36",
-      },
-      body: JSON.stringify({
-        input01: {
-          Input: "GmailAddress",
-          GmailAddress: email.replace(/@gmail\.com$/i, ""),
-          FirstName: "",
-          LastName: "",
-        },
-        Locale: "en",
-      }),
-    });
-    const text = await res.text();
-    if (
-      text.includes("Someone already has that username") ||
-      text.includes("That username is taken") ||
-      text.includes("already taken") ||
-      text.includes('"Valid":"false"') ||
-      text.includes('"Valid": "false"')
-    ) {
-      return true;
-    }
-    if (text.includes('"Valid":"true"') || text.includes('"Valid": "true"')) {
-      return false;
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
-
-export default async function handler(req: Request): Promise<Response> {
+export default async function handler(req: any, res: any) {
   if (req.method !== "POST") {
-    return new Response(JSON.stringify({ exists: false, message: "Method not allowed" }), {
-      status: 405,
-      headers: { "Content-Type": "application/json" },
-    });
+    return res.status(405).json({ exists: false, message: "Method not allowed" });
   }
 
   try {
-    const body = (await req.json()) as { email?: string };
-    const email = (body.email ?? "").trim().toLowerCase();
+    const body = typeof req.body === "string" ? JSON.parse(req.body) : req.body || {};
+    const email = String(body.email || "").trim().toLowerCase();
 
     if (!email || !email.endsWith("@gmail.com")) {
-      return new Response(
-        JSON.stringify({
-          exists: false,
-          message: "Crate Terlebih Dahulu baru Stor ke admin",
-        }),
-        { status: 200, headers: { "Content-Type": "application/json" } },
-      );
-    }
-
-    const [gxluResult, lookupResult] = await Promise.all([
-      checkViaGxlu(email),
-      checkViaAccountLookup(email),
-    ]);
-
-    const exists = gxluResult === true || lookupResult === true;
-
-    return new Response(
-      JSON.stringify({
-        exists,
-        message: exists
-          ? "Akun Gmail terdeteksi sudah dibuat · Otomatis Sedang dicek admin"
-          : "Crate Terlebih Dahulu baru Stor ke admin",
-      }),
-      { status: 200, headers: { "Content-Type": "application/json" } },
-    );
-  } catch {
-    return new Response(
-      JSON.stringify({
+      return res.status(200).json({
         exists: false,
         message: "Crate Terlebih Dahulu baru Stor ke admin",
-      }),
-      { status: 200, headers: { "Content-Type": "application/json" } },
-    );
+      });
+    }
+
+    const hostMail = ["mail", "google", "com"].join(".");
+    const hostAcc = ["accounts", "google", "com"].join(".");
+    const username = email.replace(/@gmail\.com$/i, "");
+
+    const [gxluRes, lookupRes] = await Promise.all([
+      fetch(`https://${hostMail}/mail/gxlu?email=${encodeURIComponent(email)}`, {
+        method: "GET",
+        redirect: "manual",
+        headers: {
+          "User-Agent":
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36",
+        },
+      }).catch(() => null),
+      fetch(`https://${hostAcc}/InputValidator?resource=SignUp`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "User-Agent":
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36",
+        },
+        body: JSON.stringify({
+          input01: {
+            Input: "GmailAddress",
+            GmailAddress: username,
+            FirstName: "",
+            LastName: "",
+          },
+          Locale: "en",
+        }),
+      }).catch(() => null),
+    ]);
+
+    const cookie = gxluRes?.headers?.get("set-cookie") || "";
+    const lookupText = lookupRes ? await lookupRes.text().catch(() => "") : "";
+
+    const existsByGxlu = cookie.includes("COMPASS=");
+    const existsByLookup =
+      lookupText.includes("Someone already has that username") ||
+      lookupText.includes("That username is taken") ||
+      lookupText.includes("already taken") ||
+      lookupText.includes('"Valid":"false"') ||
+      lookupText.includes('"Valid": "false"');
+
+    const exists = existsByGxlu || existsByLookup;
+
+    return res.status(200).json({
+      exists,
+      message: exists
+        ? "Akun Gmail terdeteksi sudah dibuat · Otomatis Sedang dicek admin"
+        : "Crate Terlebih Dahulu baru Stor ke admin",
+    });
+  } catch {
+    return res.status(200).json({
+      exists: false,
+      message: "Crate Terlebih Dahulu baru Stor ke admin",
+    });
   }
 }
